@@ -8,7 +8,14 @@ const OUTFITS = {
     tea: { coat: '#b66b59', pants: '#553d51', apron: '#efcc9a' },
     shopper: { coat: '#be8954', pants: '#535872', bag: '#8c5139' },
     walker: { coat: '#5e8190', pants: '#555361' },
-    customer: { coat: '#966287', pants: '#4c4a62', bag: '#8c5139' }
+    customer: { coat: '#966287', pants: '#4c4a62', bag: '#8c5139' },
+    dockhand: { coat: '#496f83', pants: '#484657', hat: '#d5a155', crate: '#9e7051' },
+    grower: { coat: '#758c58', pants: '#5d4b44', hat: '#be985d', crate: '#985a46' },
+    hiker: { coat: '#ae6c55', pants: '#4b5360', pack: '#e3b169' },
+    ranger: { coat: '#52786b', pants: '#574d44', hat: '#625641', pack: '#9d6c48' },
+    mechanic: { coat: '#596981', pants: '#4e4b59', hat: '#c88d55', stripe: '#ddb888' },
+    visitor: { coat: '#a66f86', pants: '#4d5460', pack: '#788f88' },
+    marshal: { coat: '#cc8054', pants: '#555265', hat: '#c98b62', stripe: '#f5cb91' }
 }
 
 // Each pose is built from the same five meshes. Model variants share their
@@ -83,6 +90,15 @@ export class ResidentModels
             body.push(box(outfit.apron, 0, 1.08, 0.147, 0.23, 0.21, 0.035))
             body.push(box(outfit.apron, 0, 0.87, 0.121, 0.30, 0.25, 0.045))
         }
+        if(outfit.hat)
+        {
+            body.push(taper(outfit.hat, 0, 1.601, 0.008, 0.115, 0.145, 0.16))
+            body.push(taper(outfit.hat, 0, 1.54, 0.025, 0.191, 0.193, 0.028))
+        }
+        if(outfit.pack)
+            body.push(box(outfit.pack, 0, 1.078, -0.168, 0.27, 0.33, 0.15))
+        if(outfit.stripe)
+            body.push(box(outfit.stripe, 0, 1.15, 0.146, 0.31, 0.045, 0.025))
         part('body', body)
 
         for(const [side, name] of [[-1, 'left'], [1, 'right']])
@@ -95,6 +111,11 @@ export class ResidentModels
             {
                 arm.push(box('#e7c89e', 0, -0.46, 0.021, 0.066, 0.12, 0.059))
                 arm.push(box(outfit.bag, 0, -0.58, 0.021, 0.18, 0.20, 0.12))
+            }
+            if(side === 1 && outfit.crate)
+            {
+                arm.push(box(outfit.crate, 0, -0.426, 0.115, 0.21, 0.15, 0.15))
+                arm.push(box('#d1ae79', 0, -0.420, 0.193, 0.18, 0.023, 0.014))
             }
             part(`${name}Arm`, arm, side * 0.226, 1.22)
             part(`${name}Leg`, [
@@ -128,6 +149,7 @@ export function createResident(models, { role, variant, pace, stops }, terrain, 
         return { x, z, dx, dz, start, depart, end: duration, heading, facing: facing ?? heading, action }
     })
     const phase = index * 2.71 + variant * 0.43
+    const carrying = Boolean(OUTFITS[role].crate)
     model.rotation.y = segments[0].facing
 
     const update = (age, delta) =>
@@ -140,7 +162,8 @@ export function createResident(models, { role, variant, pace, stops }, terrain, 
         const worldX = x + dx * progress
         const worldZ = z + dz * progress
         model.position.set(worldX, terrain.triangleHeightAt(worldX, worldZ), worldZ)
-        const turn = (walking ? heading : facing) - model.rotation.y
+        const glance = !walking && action === 'look' ? Math.sin((time - start) * 0.9) * 0.28 : 0
+        const turn = (walking ? heading : facing + glance) - model.rotation.y
         model.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 9))
 
         const stride = walking ? Math.sin((time - depart) * Math.PI * 3.6 * pace) : 0
@@ -150,7 +173,8 @@ export function createResident(models, { role, variant, pace, stops }, terrain, 
         leftLeg.rotation.x = stride * 0.53
         rightLeg.rotation.x = -stride * 0.53
         leftArm.rotation.x = walking ? -stride * 0.39 : action === 'work' ? -0.62 + gesture : breath
-        rightArm.rotation.x = walking ? stride * 0.39 : action === 'greet' ? -0.85 + gesture : breath
+        rightArm.rotation.x = carrying ? -0.55 + stride * 0.10
+            : walking ? stride * 0.39 : action === 'greet' ? -0.85 + gesture : breath
     }
     update(0, 1)
     return { model, update }

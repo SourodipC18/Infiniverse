@@ -357,6 +357,10 @@ const updatePopulation = (x, z) => {
 }
 const activePopulation = id => sites.population.districts.get(id)?.groups.filter(group => group.kind).flatMap(group => group.members) ?? []
 const activeResidents = id => sites.population.districts.get(id)?.groups.filter(group => group.routines).flatMap(group => group.members) ?? []
+const assertPopulationBudget = () => {
+ const groups = [...sites.population.districts.values()].flatMap(district => district.groups)
+ assert.ok(groups.reduce((total, group) => total + group.members.length, 0) <= 24)
+}
 const assertGrounded = (animals, lift = 0) => {
  for(const { model } of animals) {
   const { x, y, z } = model.position
@@ -370,6 +374,8 @@ const harborAnimals = activePopulation('harbor')
 assert.equal(harborAnimals.length, 3)
 assertGrounded(harborAnimals)
 assert.equal(activePopulation('market').length, 0)
+assert.equal(activeResidents('harbor').length, 5)
+assertGrounded(activeResidents('harbor'))
 const initialHomes = harborAnimals.map(({ model }) => model.position.toArray())
 const firstAnimal = harborAnimals[0]
 updatePopulation(firstAnimal.homeX, firstAnimal.homeZ - 1)
@@ -416,6 +422,27 @@ assert.equal(activePopulation('grove').length, 7)
 assertGrounded(activePopulation('grove').slice(0, 4))
 assertGrounded(activePopulation('grove').slice(4), 0.12)
 console.log('PASS: adjacent wildlife groups stream, remain grounded, unload, and return at the same homes')
+
+for(const { id, x, z } of DESTINATIONS) {
+ move(x, z)
+ const groups = sites.population.districts.get(id).groups.filter(group => group.routines)
+ assert.ok(groups.length, `${id} must have resident routines`)
+ for(const { routines } of groups) {
+  const [homeX, homeZ] = routines[0].stops[0]
+  updatePopulation(homeX, homeZ)
+  const group = sites.population.districts.get(id).groups.find(group => group.routines === routines)
+  assert.equal(group.members.length, routines.length)
+  assertGrounded(group.members)
+  assertPopulationBudget()
+  for(let i = 0; i < 80; i++)
+   sites.population.update(position, 1 / 20)
+  const members = [...group.members]
+  move(9000, 9000)
+  assert.ok(members.every(({ model }) => !model.parent))
+  assert.equal(sites.population.districts.size, 0)
+ }
+}
+console.log('PASS: all eight districts spawn and unload residents at each planned stop within the population budget')
 
 for(const definition of DESTINATIONS){
  move(definition.x + definition.radius - 4,definition.z,500 / 3.6)

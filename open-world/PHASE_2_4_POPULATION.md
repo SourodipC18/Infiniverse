@@ -1,4 +1,4 @@
-# Phase 2.4.1–2.4.2 population plan
+# Phase 2.4 population
 
 ## Asset inventory
 
@@ -15,15 +15,15 @@ the best local candidate for a small utility runabout in 2.4.8. The player
 vehicle model can serve as a second hovercraft body if needed. Vehicle
 movement will need to be driven in code.
 
-No human or humanoid resident model was found. The village population
-benchmark needs a style-matched resident with standing and walking poses,
-such as a rigged model with idle and walk cycles. Additional land or
-shoreline species need their own models. The wolf audio is an ambient sound.
+The inventory found no reusable human model. Phase 2.4.3 introduced an
+original low-poly resident with animated arms and legs, and outfits and
+props that vary by role. Additional land or shoreline species need their
+own models. The wolf audio is an ambient sound.
 
 ## District placement
 
-Coordinates are world metres in `[x, z]`. Counts are initial viewing targets
-from the driving camera. Human roles below require the resident asset.
+Coordinates are world metres in `[x, z]`. The table records the initial
+placement targets. The playable roster is listed below.
 
 | District | People and walking route | Habitat, cover, and wildlife | Through access and service |
 | --- | --- | --- | --- |
@@ -44,14 +44,32 @@ existing Cherry Gardens cats and owls also use the shared system.
 
 A group starts loading within 52 m of its closest home and retires beyond
 64 m. The two distances avoid repeated creation and removal at the same
-boundary. Within a 16-character budget, the closest complete groups take
-priority. Each character returns to its authored home and samples the same
-terrain surface as the district. Movement stays inside the assigned home
-radius. Unloading the district removes its models, movement state, and
-group ownership. Model geometry and materials are shared.
+boundary. Within a 24-character budget, the closest complete groups take
+priority. Each character follows the same terrain surface as the district.
+Wildlife movement stays inside the assigned home radius and residents
+follow their authored routes. Unloading the district removes its models,
+movement state, and group ownership. Model geometry and materials are shared.
 
 The landmark integration check uses the real terrain streamer to step
 from the harbor across the east road to the village, return, then leave
 the district entirely. It checks group counts, ground height, model
 cleanup, stable homes, and the Cherry Gardens groups. It also checks
 habitat clearance from roads, activities, and district colliders.
+
+## Playable resident routines in 2.4.3–2.4.4
+
+| District | Where to see the residents | Roster |
+| --- | --- | --- |
+| Crossroads Village | Turn south off East Coast Highway at Market Square. The quieter route runs by the cottages to the north. | Eight shopkeepers, shoppers, and walkers around the square, plus two near Cottage Lane. |
+| Lantern Harbor | Check the freight shed on the east bank and Lantern Cafe on the west bank. | Three freight workers and two cafe-side residents. |
+| Cherry Gardens | Follow Orchard Road to the packing barn and the tool-shed verge. | Three packing-yard residents and one grower by the tool shed. |
+| North Ridge Lodge | Follow Forest Loop to the lodge courtyard. Continue on the signed trail to Ridge Lookout. | Three visitors and staff at the lodge and two walkers at the lookout. |
+| South Field Market | Check the pickup yard north of Market Bridge and the market forecourt on the south side. | Two farm workers near the pickup yard and four residents at the market. |
+| West Quarry Workshop | Follow Shelf Road to Workshop Approach. Continue west on Shelf Road to the signed Quarry Overlook. | Three workshop workers and two overlook visitors. |
+| Meadow Stunt Park | Turn onto Meadow Bypass and stop at the signed spectator parking. | One marshal and two spectators. |
+| Birch Overlook | Follow the signed road past Cherry Gardens to the lookout benches. | Two visitors beside the slalom viewing area. |
+
+Routes use staggered walks, different pause lengths, and work, greeting,
+and lookout poses. The integration check samples the routes for clearance
+from solid scenery, road lanes, and timed activities. It also checks
+grounding, the crowd budget, and cleanup at every stop.
