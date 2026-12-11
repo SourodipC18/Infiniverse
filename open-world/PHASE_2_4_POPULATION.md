@@ -1,0 +1,57 @@
+# Phase 2.4.1–2.4.2 population plan
+
+## Asset inventory
+
+The local game ships 64 GLB files, including compressed variants. Their scene
+hierarchies contain no glTF skins or animation clips. The cat and owl in
+`static/areas/areas.glb` and its compressed variant are the two reusable animal
+models. The cat root is `baguiraPhysicalDynamic` and the owl root is
+`sudoPhysicalDynamic`. Both have visual meshes and physics helper nodes.
+The owl includes separate wing meshes. The current population uses visual
+meshes and procedural movement.
+
+The multipart `static/vehicle/oldSchool.glb` chassis, lights, and wheels are
+the best local candidate for a small utility runabout in 2.4.8. The player
+vehicle model can serve as a second hovercraft body if needed. Vehicle
+movement will need to be driven in code.
+
+No human or humanoid resident model was found. The village population
+benchmark needs a style-matched resident with standing and walking poses,
+such as a rigged model with idle and walk cycles. Additional land or
+shoreline species need their own models. The wolf audio is an ambient sound.
+
+## District placement
+
+Coordinates are world metres in `[x, z]`. Counts are initial viewing targets
+from the driving camera. Human roles below require the resident asset.
+
+| District | People and walking route | Habitat, cover, and wildlife | Through access and service |
+| --- | --- | --- | --- |
+| Lantern Harbor | 4–6 patrons and market workers between the west forecourt `[137, 53]` and the cafe. Step back toward the storefronts for refuge. | 3 cats live around the west forecourt. Their homes are west of the quay lane. The bank shrub pocket `[128, 59]` has room for a later group with a suitable shoreline model. | Use North and South Quay for signed crossings. Service vehicles start from the east freight court. |
+| Crossroads Village | 6–12 shoppers, vendors, and walkers around Market Square `[235, 60]`. Use storefront setbacks and the cottage lane, with refuge beside the stalls and benches. | 3 cats move in the open part of the square. Cottage gardens around `[245, 14]` provide a second, quieter habitat. | Use the square-side crossings and the east workshop service lane. Keep the highway open. |
+| Cherry Gardens | 3–5 orchard or packing workers between the shed forecourt `[318, 7]`, row ends, and packing apron. Use the shed and hedges for cover. | 4 cats and 3 owls use the tool-shed verge and tree line near `[344, -5]`. | Deliver via Packing Lane. Keep the crate yard entrance and the centre orchard lane open. |
+| Birch Overlook | 2–3 visitors between the lookout bench `[301, -60]` and the spectator fence. | 2–3 owls can use birch cover around `[308, -49]`. | Use the spectator path. Keep the slalom and landing clear. |
+| Meadow Stunt Park | 3–5 spectators and a marshal between spectator parking `[156, -53]` and the viewing side of the fence. | 2–3 owls can use woodland near `[157, -86]`, behind the arrival. | Route service traffic around the perimeter, away from the trial start and landings. |
+| North Ridge Lodge | 4–6 guests and staff from the courtyard `[161, -522]` to the cabin lane and overlook benches. Use the courtyard and cabin fronts as refuges. | 3–4 owls can use the clearing and trees behind Forest Pullout `[92, -348]`. Additional forest species need suitable models. | Keep the overlook spur and reserved jump corridor open. |
+| South Field Market | 4–6 vendors, farm workers, and customers around the market frontage `[184, 802]` and farmhouse verge. Use covered stalls and the verge as refuges. | 3–5 cats could use the dry south orchard near `[105, 834]`. Farm animals need suitable models. | Use Market Bridge and Field Bridge for deliveries. Keep marked bays and barn aprons clear. |
+| West Quarry Workshop | 3–5 workers and visitors split between the forecourt `[-855, 96]` and fenced overlook `[-991, 67]`. Keep walking routes inside those areas. | 2–3 owls can use cover near `[-1013, 55]` on the vegetated rim. | Use Workshop Approach and Haul Loop for the service route. Keep the lower turnback and stunt area open. |
+
+## Population streaming
+
+Each wildlife group belongs to the terrain chunk that owns its district.
+Lantern Harbor and Crossroads Village demonstrate adjacent groups. The
+existing Cherry Gardens cats and owls also use the shared system.
+
+A group starts loading within 52 m of its closest home and retires beyond
+64 m. The two distances avoid repeated creation and removal at the same
+boundary. Within a 16-character budget, the closest complete groups take
+priority. Each character returns to its authored home and samples the same
+terrain surface as the district. Movement stays inside the assigned home
+radius. Unloading the district removes its models, movement state, and
+group ownership. Model geometry and materials are shared.
+
+The landmark integration check uses the real terrain streamer to step
+from the harbor across the east road to the village, return, then leave
+the district entirely. It checks group counts, ground height, model
+cleanup, stable homes, and the Cherry Gardens groups. It also checks
+habitat clearance from roads, activities, and district colliders.

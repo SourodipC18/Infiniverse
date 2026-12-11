@@ -1,0 +1,399 @@
+// Geometry/lifecycle integration check. Does not replace an in-game visual playtest.
+import fs from 'node:fs/promises'
+import assert from 'node:assert/strict'
+import * as THREE from 'three/webgpu'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { DESTINATIONS, DRIVING_ROUTES, GARDEN_LAYOUT, HARBOR_CROSSINGS, HIGHWAYS, QUARRY_LAYOUT, RIDGE_LAYOUT, ROADSIDE_FRONTAGES, SIDE_ROADS, SOUTH_FIELD_LAYOUT, activityPathDistance, nearestRoad, pointAlongRoad, southFieldBedDistance } from '../sources/Game/World/FrontierLayout.js'
+globalThis.ProgressEvent = class { constructor(type, fields) { Object.assign(this, { type }, fields) } }
+const root = new URL('../', import.meta.url)
+async function loadGeometry(path) {
+ const bytes=await fs.readFile(new URL(path,root)); const n=bytes.readUInt32LE(12)
+ const data=JSON.parse(bytes.subarray(20,20+n)); const offset=20+n
+ const bin=bytes.subarray(offset+8,offset+8+bytes.readUInt32LE(offset))
+ data.buffers[0].uri=`data:application/octet-stream;base64,${bin.toString('base64')}`
+ delete data.images; delete data.textures
+ for(const mat of data.materials??[]) { const name=mat.name; for(const k of Object.keys(mat)) delete mat[k]; mat.name=name }
+ return new GLTFLoader().parseAsync(JSON.stringify(data),'')
+}
+async function moduleUrl(path,replacements={}) {
+ let source=await fs.readFile(new URL(path,root),'utf8')
+ for(const [a,b] of Object.entries(replacements)) source=source.replace(a,b)
+ source=source.replace(/from '([^']+)'/g,(all,spec)=> `from '${spec.startsWith('.')?new URL(spec,new URL(path,root)).href:import.meta.resolve(spec)}'`)
+ return 'data:text/javascript;base64,'+Buffer.from(source).toString('base64')
+}
+const moduleFrom = async (path,replacements) => import(await moduleUrl(path,replacements))
+const activitySource = await fs.readFile(new URL('sources/Game/World/FrontierActivities.js',root),'utf8')
+const ip='const InteractivePoints = { ALIGN_LEFT: 0, STATE_CONCEALED: 0 }'
+const activity=activitySource.replace("import { InteractivePoints } from '../InteractivePoints.js'",ip).replace("from 'three/webgpu'",`from '${import.meta.resolve('three/webgpu')}'`).replace("from './FrontierLayout.js'",`from '${new URL('sources/Game/World/FrontierLayout.js',root)}'`)
+const activityUrl='data:text/javascript;base64,'+Buffer.from(activity).toString('base64')
+const {FrontierSites}=await moduleFrom('sources/Game/World/FrontierSites.js',{
+ "import fontData from '../../data/fonts/helvetiker-bold.json'": `const fontData = ${await fs.readFile(new URL('sources/data/fonts/helvetiker-bold.json',root),'utf8')}`,
+ "import { InteractivePoints } from '../InteractivePoints.js'":ip,
+ "import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'":"class MeshDefaultMaterial extends THREE.MeshBasicMaterial { constructor() { super() } }",
+ "import { FrontierActivities } from './FrontierActivities.js'":`import { FrontierActivities } from '${activityUrl}'`
+})
+const frontierUrl=await moduleUrl('sources/Game/World/Frontier.js',{
+ "import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'": '',
+ "import { FrontierSites } from './FrontierSites.js'": '',
+ "import { RoadFurniture } from './RoadFurniture.js'": '',
+ "import { setSceneryInstance } from './BreakableScenery.js'": ''
+})
+const {Frontier}=await import(frontierUrl)
+const ui={hidden:true,addEventListener(){},querySelector(){return {...this}}}
+const points=new Set(),bodies=new Set()
+const game={resources:{areasModel:await loadGeometry('static/areas/areas.glb'),sceneryModel:await loadGeometry('static/scenery/scenery.glb'),floorSlabsTexture:new THREE.Texture()},
+ materials:{updateObject(){}},world:{},domElement:{querySelector(){return ui}},inputs:{events:{on(){}},filters:new Set(['wandering']),interactiveButtons:{addItems(){},removeItems(){}}},
+ interactivePoints:{create(...args){const p={args};points.add(p);return p},remove(p){points.delete(p)}},
+ physics:{getPhysical(d){bodies.add(d);return d},removePhysical(d){bodies.delete(d)}},RAPIER:{TriMeshFlags:{FIX_INTERNAL_EDGES:0}},ticker:{elapsed:0,deltaScaled:1/60,delta:1/60},physicalVehicle:{moveTo(){}},
+}
+const cube=new THREE.BoxGeometry(1,1,1),mat=new THREE.MeshBasicMaterial()
+const frontier={game,registerTrees(){},vegetation:Array.from({length:3},()=>Array.from({length:4},()=>[cube,mat])),placeProp(group,n,x,y,z,angle=0){const m=new THREE.Mesh(cube,mat);m.position.set(x,y+(n==='fences'?1.04:0),z);m.rotation.y=angle;group.add(m);return m},fenceColliders:Frontier.prototype.fenceColliders,warningRing(p){const m=new THREE.Mesh(cube,mat);m.position.copy(p);return m},createHazard(group,p){return {mesh:this.placeProp(group,'crate',p.x,p.y,p.z),marker:new THREE.Object3D(),spent:false,delay:null}}}
+for(const name of ['poleLights','fences','benches','lanterns']) game.world[name]={instancedGroup:{}}
+const fenceBytes=await fs.readFile(new URL('static/fences/fences.glb',root))
+const fenceDocument=JSON.parse(fenceBytes.subarray(20,20+fenceBytes.readUInt32LE(12)))
+const fenceBox=fenceDocument.nodes.find(node=>node.name==='cuboid.114')
+assert.ok(fenceBox)
+game.world.fences.colliders=[{
+ shape:'cuboid',parameters:fenceBox.scale.map(n=>n/2),
+ position:new THREE.Vector3().fromArray(fenceBox.translation),quaternion:new THREE.Quaternion().fromArray(fenceBox.rotation??[0,0,0,1])
+}]
+const sites=new FrontierSites(game,frontier)
+const scenery = Object.assign(Object.create(Frontier.prototype), { game, sites })
+game.player = { position: new THREE.Vector3() }
+game.world.explosiveCrates = { playExplosionSound() {} }
+let blasts = 0
+let repairs = 0
+game.physicalVehicle.repairDamage = () => { repairs++ }
+game.world.fireballs = { create() { blasts++ } }
+for(const [name,model] of Object.entries(sites.assets)) {
+ assert.ok(model,`Missing ${name}`);assert.ok(model.userData.size.every(n=>Number.isFinite(n)&&n>0),`Bad bounds ${name}`)
+ console.log(name,model.userData.size.map(n=>n.toFixed(2)).join(' × '))
+}
+for(const definition of DESTINATIONS) {
+ const route = DRIVING_ROUTES[definition.id]
+ let last = null
+ for(const { road, from, to } of route.legs) {
+  assert.ok(from >= 0 && from < to && to <= road.length)
+  const start = pointAlongRoad(road,from)
+  if(last) assert.ok(Math.hypot(last.x-start.x,last.z-start.z)<4,'Drive plans must join their roads')
+  last = pointAlongRoad(road,to)
+ }
+ assert.ok(Math.hypot(last.x-definition.x,last.z-definition.z)<definition.radius)
+ const site=sites.build(definition,{triangleHeightAt(){return 0.23}},new THREE.Group())
+ assert.ok(site.group.children.length>15)
+ for(const solid of site.solids) assert.ok(solid.parameters.flatMap(v=>ArrayBuffer.isView(v)?[...v]:v).every(Number.isFinite))
+ site.group.updateMatrixWorld(true)
+ const roofRay = new THREE.Raycaster()
+ for(const roof of site.solids.filter(solid => solid.shape === 'hull')) {
+  const { x,y,z } = roof.position
+  const crest = roof.parameters[0][7]
+  roofRay.set(new THREE.Vector3(definition.x + x, y+10, definition.z + z), new THREE.Vector3(0,-1,0))
+  const hit = roofRay.intersectObjects(site.group.children,true)[0]
+  assert.ok(hit && Math.abs(hit.point.y - y - crest) < 0.02, 'A roof ridge must align with collision')
+ }
+ const populationGroups = sites.population.districts.get(definition.id)?.groups ?? []
+ for(const { homes, radius } of populationGroups) {
+  for(const [index, [x, z]] of homes.entries()) {
+   for(const [otherX, otherZ] of homes.slice(index + 1))
+    assert.ok(Math.hypot(x - otherX, z - otherZ) > radius * 2 + 1.65, 'Wildlife need room to move independently')
+   const road = nearestRoad(x, z)
+   assert.ok(road.distance - radius >= (road.road.highway ? 6 : 2.5), 'Wildlife movement must clear vehicle lanes')
+   assert.ok(activityPathDistance(definition, x, z) > radius + 3, 'Wildlife must clear activity routes')
+   for(const solid of site.solids) {
+    if(solid.shape !== 'cuboid' || solid.category === 'floor') continue
+    const offset = new THREE.Vector3(x - definition.x - solid.position.x, 0, z - definition.z - solid.position.z)
+    if(solid.quaternion) offset.applyQuaternion(solid.quaternion.clone().invert())
+    const dx = Math.max(0, Math.abs(offset.x) - solid.parameters[0])
+    const dz = Math.max(0, Math.abs(offset.z) - solid.parameters[2])
+    assert.ok(Math.hypot(dx, dz) > radius + 0.9, `${definition.name} habitat [${x}, ${z}] must clear solid scenery near [${solid.position.x + definition.x}, ${solid.position.z + definition.z}]`)
+   }
+  }
+ }
+ if(definition.id === 'harbor') {
+  site.group.updateMatrixWorld(true)
+  const ray = new THREE.Raycaster()
+  for(const { offset, width, label } of HARBOR_CROSSINGS) {
+   const deck = site.solids.find(solid => solid.category === 'floor' && solid.position.x === 0 && solid.position.z === offset)
+   assert.ok(deck, label + ' needs a driveable deck')
+   for(const dx of [-10.8, -8, -3, 0, 3, 8, 10.8]) {
+    for(const dz of [-(width / 2 - 0.5), 0, width / 2 - 0.5]) {
+     ray.set(new THREE.Vector3(definition.x + dx, 10, definition.z + offset + dz), new THREE.Vector3(0, -1, 0))
+     const hit = ray.intersectObjects(site.group.children, true)[0]
+     assert.ok(hit && Math.abs(hit.point.y - (deck.position.y + deck.parameters[1])) < 0.03, label + ' deck and collision must align')
+    }
+   }
+  }
+  const dockingDecks = site.solids.filter(solid => solid.category === 'floor' && Math.abs(solid.position.z) === 10)
+  assert.equal(dockingDecks.length, 4)
+  for(const dock of dockingDecks) {
+   const { x, z } = dock.position
+   const outer = x + Math.sign(x) * (dock.parameters[0] - 0.7)
+   const blockingRails = site.solids.filter(solid =>
+    solid.category === 'object' &&
+    Math.abs(solid.position.x - outer) < solid.parameters[0] &&
+    Math.abs(solid.position.z - z) < solid.parameters[2] + 0.6)
+   assert.equal(blockingRails.length, 0, 'The bank-side dock entrance must stay open')
+  }
+  console.log('All three harbor decks align with collision across their full lanes, and four dock entrances are open')
+ }
+ if(definition.id === 'fields') {
+  site.group.updateMatrixWorld(true)
+  const ray = new THREE.Raycaster()
+  const { canal, crossings, pickup, market, southYard } = SOUTH_FIELD_LAYOUT
+  for(const { x, span, width, label } of crossings) {
+   const deck = site.solids.find(solid => solid.category === 'floor' && solid.position.x === x && solid.position.z === canal.z)
+   assert.ok(deck, label + ' needs a collision deck')
+   for(const lateral of [-width / 2 + 0.5, 0, width / 2 - 0.5]) {
+    for(const longitudinal of [-span / 2 + 0.15, -3, 0, 3, span / 2 - 0.15]) {
+     const origin = new THREE.Vector3(longitudinal, 10, lateral).applyQuaternion(deck.quaternion)
+     origin.x += definition.x + x
+     origin.z += definition.z + canal.z
+     ray.set(origin, new THREE.Vector3(0, -1, 0))
+     const hit = ray.intersectObjects(site.group.children, true)[0]
+     assert.ok(hit && Math.abs(hit.point.y - (deck.position.y + deck.parameters[1])) < 0.03, label + ' deck and collision must align')
+    }
+   }
+  }
+  assert.equal(site.points.length, 2)
+  site.points[0].args[4]()
+  assert.match(sites.activities.text.textContent, /Farm pickup yard/)
+  site.points[1].args[4]()
+  assert.match(sites.activities.text.textContent, /Market drop-off/)
+  for(const pad of [pickup, market, southYard]) {
+   const road = nearestRoad(definition.x + pad.x, definition.z + pad.z)
+   assert.ok(road.distance < pad.halfWidth, 'The yard must connect to a road')
+   for(const solid of site.solids.filter(solid => solid.category === 'object' && solid.shape === 'cuboid')) {
+    const offset = new THREE.Vector3(pad.x - solid.position.x, 0, pad.z - solid.position.z)
+    if(solid.quaternion) offset.applyQuaternion(solid.quaternion.clone().invert())
+    assert.ok(Math.hypot(Math.max(0, Math.abs(offset.x) - solid.parameters[0]),
+     Math.max(0, Math.abs(offset.z) - solid.parameters[2])) > 3.6, 'The yard needs room to turn')
+   }
+  }
+  console.log('Both irrigation bridges align with collision and all three farm yards have room to turn')
+ }
+ if(definition.id === 'quarry') {
+  const { floor, workshop, overlook, reserve } = QUARRY_LAYOUT
+  const wallSections = site.solids.filter(solid => solid.parameters[2] === 0.46)
+  assert.equal(wallSections.length, 20)
+  const ray = new THREE.Raycaster()
+  site.group.updateMatrixWorld(true)
+  for(const wall of wallSections) {
+   const { x, y, z } = wall.position
+   ray.set(new THREE.Vector3(definition.x + x, 15, definition.z + z), new THREE.Vector3(0, -1, 0))
+   const hit = ray.intersectObjects(site.group.children, true)[0]
+   assert.ok(hit && Math.abs(hit.point.y - (y + wall.parameters[1])) < 0.02, 'Retaining-wall caps must match their colliders')
+  }
+  for(const pad of [floor, workshop, overlook]) {
+   const road = nearestRoad(definition.x + pad.x, definition.z + pad.z)
+   assert.ok(road.distance < pad.halfWidth, 'The stopping area must connect to the haul road')
+   for(const solid of site.solids.filter(solid => solid.shape === 'cuboid')) {
+    const offset = new THREE.Vector3(pad.x - solid.position.x, 0, pad.z - solid.position.z)
+    if(solid.quaternion) offset.applyQuaternion(solid.quaternion.clone().invert())
+    assert.ok(Math.hypot(Math.max(0, Math.abs(offset.x) - solid.parameters[0]),
+     Math.max(0, Math.abs(offset.z) - solid.parameters[2])) > 4, 'The stopping area needs room to turn')
+   }
+  }
+  assert.ok(nearestRoad(definition.x + reserve.x, definition.z + reserve.z).distance > 20, 'The stunt reservation must be clear of through roads')
+  site.points[1].args[4]()
+  assert.match(sites.activities.text.textContent, /Turn here/)
+  site.points.find(point=>point.args[1]==='Workshop repair bay').args[4]()
+  assert.equal(repairs,1)
+  console.log('Quarry retaining walls align with collision and the lower bench has room to turn back')
+ }
+ console.log(definition.name,JSON.stringify({objects:site.group.children.length,colliders:site.solids.length,animals:populationGroups.reduce((count, group) => count + group.homes.length, 0),gates:site.gates.length,crates:site.hazards.length+site.freeHazards.length}))
+ const roadTests = {
+  market: road => road.id === 'east' || road.id.startsWith('village-'),
+  ridge: road => road.id === 'north-ridge' || road.id.startsWith('north-lodge-'),
+  fields: road => road.id === 'south-flats' || road.id.startsWith('south-farm-'),
+  quarry: road => road.id === 'west-shelf' || road.id.startsWith('quarry-'),
+  circuit: road => ['park-bypass', 'meadow-arrival', 'east-districts', 'island-stunt'].includes(road.id)
+ }
+ if(roadTests[definition.id]) {
+  const districtRoads = [...HIGHWAYS, ...SIDE_ROADS].filter(roadTests[definition.id])
+  for(const road of districtRoads) {
+   const start = road.highway ? 201 : 0
+   const end = road.highway ? 282 : road.length
+   for(let station = start; station <= end; station += 0.5) {
+    const { x, z } = pointAlongRoad(road, station)
+    if(definition.id === 'fields')
+     assert.ok(southFieldBedDistance(x, z) > 2.4, 'Southern roads must clear the planted rows')
+    if(definition.id === 'circuit')
+     assert.ok(activityPathDistance(definition, x, z) > 13, 'Public roads must stay clear of Meadow time-trial gates')
+    for(const solid of site.solids) {
+     if(solid.shape !== 'cuboid' || solid.category === 'floor')
+      continue
+     const offset = new THREE.Vector3(x - definition.x - solid.position.x, 0, z - definition.z - solid.position.z)
+     if(solid.quaternion)
+      offset.applyQuaternion(solid.quaternion.clone().invert())
+     const edgeX = Math.max(0, Math.abs(offset.x) - solid.parameters[0])
+     const edgeZ = Math.max(0, Math.abs(offset.z) - solid.parameters[2])
+     assert.ok(Math.hypot(edgeX, edgeZ) > 1.65, `${definition.name} obstruction on ${road.id} at ${station} m near [${solid.position.x}, ${solid.position.z}]`)
+    }
+   }
+  }
+  if(definition.id === 'ridge') {
+   const { overlook } = RIDGE_LAYOUT
+   const arrival = nearestRoad(site.start.x, site.start.z)
+   assert.equal(arrival.road.id, 'north-lodge-trail')
+   assert.ok(arrival.distance < 1.8)
+   assert.equal(nearestRoad(overlook.x, overlook.z).road.id, 'north-lodge-lookout')
+   assert.equal(site.points.length, 2)
+  }
+  console.log(definition.name + ' roads clear of solid scenery')
+ }
+ if(definition.id === 'grove') {
+  const arrival = new THREE.Vector3(definition.x + definition.start[0], 0.23, definition.z + definition.start[1])
+  assert.ok(arrival.distanceTo(site.start) > 25, 'The challenge entrance needs a separate start')
+  const localRoads = SIDE_ROADS.filter(road => road.id.startsWith('garden-'))
+  for(const road of localRoads) {
+   for(let station = 0; station <= road.length; station += 0.5) {
+    const { x, z } = pointAlongRoad(road, station)
+    for(const solid of site.solids) {
+     if(solid.shape !== 'cuboid')
+      continue
+     const offset = new THREE.Vector3(x - definition.x - solid.position.x, 0, z - definition.z - solid.position.z)
+     if(solid.quaternion) offset.applyQuaternion(solid.quaternion.clone().invert())
+     assert.ok(Math.hypot(Math.max(0, Math.abs(offset.x) - solid.parameters[0]),
+      Math.max(0, Math.abs(offset.z) - solid.parameters[2])) > 1.65, 'Garden access obstruction on ' + road.id)
+    }
+    for(const orchardX of GARDEN_LAYOUT.orchardColumns) {
+     for(const orchardZ of GARDEN_LAYOUT.orchardRows)
+      assert.ok(Math.hypot(x - definition.x - orchardX, z - definition.z - orchardZ) > 3.1, 'A garden access lane must clear all trunks')
+    }
+   }
+  }
+  const chunks = [{ frontier: { site, hazards: [] } }]
+  const waitAt = (position, frames) => {
+   game.player.position.copy(position)
+   for(let i=0; i<frames; i++){
+    game.ticker.elapsed += game.ticker.delta
+    scenery.update(chunks)
+   }
+  }
+  waitAt(site.hazards[0].mesh.position, 80)
+  assert.equal(blasts, 0)
+  sites.activities.start(site)
+  waitAt(site.hazards[0].mesh.position, 80)
+  assert.equal(blasts, 3)
+  assert.ok(sites.activities.active)
+  waitAt(site.hazards[3].mesh.position, 80)
+  assert.equal(blasts, 6)
+  assert.equal(sites.activities.active, null)
+  assert.equal(sites.activities.resultSite, site)
+  sites.activities.start(site)
+  assert.ok(site.hazards.every(crate => !crate.spent && crate.mesh.visible))
+  console.log('Cherry Gardens roads clear structures and trunks. Both crate chains complete and retry rearms six crates.')
+ }
+ if(site.gates.length) { sites.activities.start(site);for(const gate of site.gates) {sites.activities.previous.copy(gate.position);sites.activities.update(gate.position.clone().setY(Math.max(3,gate.height+1)))} assert.equal(sites.activities.active,null) }
+ sites.unload(site);assert.equal(points.size,0);assert.equal(bodies.size,0);assert.equal(sites.loadedSites.size,0)
+}
+console.log('PASS: source assets, finite transforms/colliders, clear habitats, gate completion and cleanup')
+
+const { StreamedTerrain } = await moduleFrom('sources/Game/World/StreamedTerrain.js', {
+ "from './Frontier.js'": `from '${frontierUrl}'`,
+ "import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'": 'class MeshDefaultMaterial extends THREE.MeshBasicMaterial { constructor() { super() } }',
+ "import { SURFACE_GRID_SIZE, SURFACE_CELL_SIZE, SURFACE_MIN_HEIGHT, SURFACE_HEIGHT_RANGE } from '../Terrain.js'":
+  'const SURFACE_GRID_SIZE=256, SURFACE_CELL_SIZE=1.5, SURFACE_MIN_HEIGHT=-1.5, SURFACE_HEIGHT_RANGE=13',
+ 'new Frontier(game)': 'game.frontier'
+})
+const camera = new THREE.Vector3()
+const position = new THREE.Vector3()
+const velocity = new THREE.Vector3()
+const roadGroups = new Set()
+Object.assign(game, {
+ scene: new THREE.Scene(), water: { surfaceElevation: -0.3 },
+ terrain: { size: 192, terrainNode() { return {} }, frontierSurface: { image: { data: new Uint8Array(256 * 256 * 4) } } },
+ view: { optimalArea: { position: camera, radius: 30 } },
+ ticker: { events: { on(){} } },
+ frontier: scenery
+})
+game.physicalVehicle.chassis = { physical: { body: { translation: () => position, linvel: () => velocity } } }
+Object.assign(scenery, {
+ vegetation: frontier.vegetation,
+ placeProp: frontier.placeProp,
+ registerTrees() {},
+ roads: {
+  buildIslandApproaches() {},
+  populate(group) {
+   roadGroups.add(group)
+   return () => assert.ok(roadGroups.delete(group))
+  }
+ }
+})
+const terrain = new StreamedTerrain(game,new Float32Array(129 * 129),128,null)
+const move = (x,z,speed=0) => {
+ position.set(x,0,z)
+ camera.copy(position)
+ velocity.set(speed,0,0)
+ terrain.update()
+}
+const updatePopulation = (x, z) => {
+ move(x, z)
+ sites.population.update(position, 1 / 60)
+}
+const activePopulation = id => sites.population.districts.get(id)?.groups.flatMap(group => group.animals) ?? []
+const assertGrounded = (animals, lift = 0) => {
+ for(const { model } of animals) {
+  const { x, y, z } = model.position
+  const ground = terrain.triangleHeightAt(x, z)
+  assert.ok(ground > game.water.surfaceElevation, 'Wildlife homes must be on dry ground')
+  assert.ok(Math.abs(y - ground - lift) < 1e-6, 'Wildlife must spawn at the terrain height')
+ }
+}
+updatePopulation(138, 50)
+const harborAnimals = activePopulation('harbor')
+assert.equal(harborAnimals.length, 3)
+assertGrounded(harborAnimals)
+assert.equal(activePopulation('market').length, 0)
+const initialHomes = harborAnimals.map(({ model }) => model.position.toArray())
+const firstAnimal = harborAnimals[0]
+updatePopulation(firstAnimal.homeX, firstAnimal.homeZ - 1)
+assert.equal(firstAnimal.alert, 1)
+assert.notDeepEqual(firstAnimal.model.position.toArray(), initialHomes[0])
+updatePopulation(182, 57)
+assert.equal(activePopulation('harbor').length, 3)
+const marketAnimals = activePopulation('market')
+assert.equal(marketAnimals.length, 3)
+assertGrounded(marketAnimals)
+updatePopulation(235, 57)
+assert.equal(activePopulation('harbor').length, 0)
+assert.ok(harborAnimals.every(({ model }) => !model.parent))
+assert.equal(activePopulation('market')[0], marketAnimals[0])
+updatePopulation(138, 50)
+assert.deepEqual(activePopulation('harbor').map(({ model }) => model.position.toArray()), initialHomes)
+assert.equal(activePopulation('market').length, 0)
+assert.ok(marketAnimals.every(({ model }) => !model.parent))
+const returnedAnimals = activePopulation('harbor')
+updatePopulation(35, 0)
+assert.ok(!sites.population.districts.has('harbor'))
+assert.ok(returnedAnimals.every(({ model }) => !model.parent))
+updatePopulation(320, -4)
+assert.equal(activePopulation('grove').length, 7)
+assertGrounded(activePopulation('grove').slice(0, 4))
+assertGrounded(activePopulation('grove').slice(4), 0.12)
+console.log('PASS: adjacent wildlife groups stream, remain grounded, unload, and return at the same homes')
+
+for(const definition of DESTINATIONS){
+ move(definition.x + definition.radius - 4,definition.z,500 / 3.6)
+ const oldSite = [...sites.loadedSites].find(site=>site.definition===definition)
+ assert.ok(oldSite,`${definition.name} must load at its outer edge`)
+ const shapes=oldSite.solids.map(solid=>[solid.shape,solid.position.x,solid.position.y,solid.position.z])
+ move(9000,9000)
+ assert.equal(sites.loadedSites.size,0)
+ assert.equal(sites.population.districts.size,0)
+ assert.equal(points.size,0)
+ assert.equal(oldSite.group.parent,null)
+ assert.ok(!bodies.has(oldSite.physical))
+ move(definition.x,definition.z,12)
+ const reloaded = [...sites.loadedSites].filter(site=>site.definition===definition)
+ assert.equal(reloaded.length,1)
+ assert.notEqual(reloaded[0],oldSite)
+ assert.deepEqual(reloaded[0].solids.map(solid=>[solid.shape,solid.position.x,solid.position.y,solid.position.z]),shapes)
+}
+move(9000,9000)
+assert.equal(sites.loadedSites.size,0)
+assert.equal(roadGroups.size,terrain.chunks.size)
+for(const { mesh } of terrain.chunks.values()) assert.ok(mesh.parent===game.scene)
+for(const frontage of ROADSIDE_FRONTAGES)
+ assert.ok(nearestRoad(frontage.x,frontage.z).distance>8,'Frontage must remain beyond the road shoulder')
+console.log('PASS: all eight streamed districts load at their edges, unload and restore exactly once on return')
