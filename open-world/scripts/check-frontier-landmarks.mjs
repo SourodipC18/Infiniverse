@@ -91,7 +91,31 @@ for(const definition of DESTINATIONS) {
   const hit = roofRay.intersectObjects(site.group.children,true)[0]
   assert.ok(hit && Math.abs(hit.point.y - y - crest) < 0.02, 'A roof ridge must align with collision')
  }
- const populationGroups = sites.population.districts.get(definition.id)?.groups ?? []
+ const allGroups = sites.population.districts.get(definition.id)?.groups ?? []
+ const populationGroups = allGroups.filter(group => group.kind)
+ for(const { routines } of allGroups.filter(group => group.routines)) {
+  for(const { role, stops } of routines) {
+   for(const [index, [x, z]] of stops.entries()) {
+    const [nextX, nextZ] = stops[index + 1] ?? [x, z]
+    for(let i = 0; i <= 10; i++) {
+     const px = x + (nextX - x) * i / 10
+     const pz = z + (nextZ - z) * i / 10
+     const road = nearestRoad(px, pz)
+     const where = `${definition.name} ${role} near [${px.toFixed(2)}, ${pz.toFixed(2)}]`
+     assert.ok(!road || road.distance >= (road.road.highway ? 6.1 : 2.45), `${where} approaches ${road?.road.id} at ${road?.distance.toFixed(2)} m`)
+     assert.ok(activityPathDistance(definition, px, pz) > 4, `${where} intersects an activity route`)
+     for(const solid of site.solids) {
+      if(solid.shape !== 'cuboid' || solid.category === 'floor') continue
+      const offset = new THREE.Vector3(px - definition.x - solid.position.x, 0, pz - definition.z - solid.position.z)
+      if(solid.quaternion) offset.applyQuaternion(solid.quaternion.clone().invert())
+      const dx = Math.max(0, Math.abs(offset.x) - solid.parameters[0])
+      const dz = Math.max(0, Math.abs(offset.z) - solid.parameters[2])
+      assert.ok(Math.hypot(dx, dz) > 0.4, `${where} crosses solid scenery at [${solid.position.x + definition.x}, ${solid.position.z + definition.z}]`)
+     }
+    }
+   }
+  }
+ }
  for(const { homes, radius } of populationGroups) {
   for(const [index, [x, z]] of homes.entries()) {
    for(const [otherX, otherZ] of homes.slice(index + 1))
@@ -331,7 +355,8 @@ const updatePopulation = (x, z) => {
  move(x, z)
  sites.population.update(position, 1 / 60)
 }
-const activePopulation = id => sites.population.districts.get(id)?.groups.flatMap(group => group.animals) ?? []
+const activePopulation = id => sites.population.districts.get(id)?.groups.filter(group => group.kind).flatMap(group => group.members) ?? []
+const activeResidents = id => sites.population.districts.get(id)?.groups.filter(group => group.routines).flatMap(group => group.members) ?? []
 const assertGrounded = (animals, lift = 0) => {
  for(const { model } of animals) {
   const { x, y, z } = model.position
@@ -355,14 +380,33 @@ assert.equal(activePopulation('harbor').length, 3)
 const marketAnimals = activePopulation('market')
 assert.equal(marketAnimals.length, 3)
 assertGrounded(marketAnimals)
+assert.equal(activeResidents('market').length, 10)
+assertGrounded(activeResidents('market'))
 updatePopulation(235, 57)
 assert.equal(activePopulation('harbor').length, 0)
 assert.ok(harborAnimals.every(({ model }) => !model.parent))
 assert.equal(activePopulation('market')[0], marketAnimals[0])
+const villageResidents = activeResidents('market')
+const firstPoses = villageResidents.map(({ model }) => model.position.toArray())
+const distinctMoveFrames = new Set()
+const residentsSeenWalking = new Set()
+for(let frame = 0; frame < 60 * 45; frame++) {
+ sites.population.update(position, 1 / 60)
+ const moving = villageResidents.filter(({ model }, index) => Math.hypot(model.position.x - firstPoses[index][0], model.position.z - firstPoses[index][2]) > 0.2)
+ distinctMoveFrames.add(moving.length)
+ for(const resident of moving) residentsSeenWalking.add(resident)
+ for(const [index, { model }] of villageResidents.entries()) {
+  for(const other of villageResidents.slice(index + 1))
+   assert.ok(model.position.distanceTo(other.model.position) > 0.55, 'Village routes must avoid overlapping residents')
+ }
+}
+assert.ok(distinctMoveFrames.size > 3, 'Residents should move on staggered schedules')
+assert.equal(residentsSeenWalking.size, villageResidents.length)
 updatePopulation(138, 50)
 assert.deepEqual(activePopulation('harbor').map(({ model }) => model.position.toArray()), initialHomes)
 assert.equal(activePopulation('market').length, 0)
 assert.ok(marketAnimals.every(({ model }) => !model.parent))
+assert.ok(villageResidents.every(({ model }) => !model.parent))
 const returnedAnimals = activePopulation('harbor')
 updatePopulation(35, 0)
 assert.ok(!sites.population.districts.has('harbor'))

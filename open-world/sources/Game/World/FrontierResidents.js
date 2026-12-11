@@ -1,0 +1,157 @@
+import * as THREE from 'three/webgpu'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+
+const SKIN = ['#dcb08f', '#9d6247', '#b88062', '#e4bc9b']
+const HAIR = ['#473237', '#322a2b', '#664538', '#73564b']
+const OUTFITS = {
+    grocer: { coat: '#507d68', pants: '#464759', apron: '#e5c4a0' },
+    tea: { coat: '#b66b59', pants: '#553d51', apron: '#efcc9a' },
+    shopper: { coat: '#be8954', pants: '#535872', bag: '#8c5139' },
+    walker: { coat: '#5e8190', pants: '#555361' },
+    customer: { coat: '#966287', pants: '#4c4a62', bag: '#8c5139' }
+}
+
+// Each pose is built from the same five meshes. Model variants share their
+// geometry and material across streamed copies.
+function colored(geometry, tint, x, y, z)
+{
+    const color = new THREE.Color(tint)
+    const colors = new Float32Array(geometry.attributes.position.count * 3)
+    for(let i = 0; i < colors.length; i += 3)
+        color.toArray(colors, i)
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    return geometry.translate(x, y, z)
+}
+
+const box = (tint, x, y, z, width, height, depth) =>
+    colored(new THREE.BoxGeometry(width, height, depth), tint, x, y, z)
+const taper = (tint, x, y, z, top, bottom, height, depth = 1) =>
+    colored(new THREE.CylinderGeometry(top, bottom, height, 8).scale(1, 1, depth), tint, x, y, z)
+const sphere = (tint, x, y, z, width, height, depth) =>
+    colored(new THREE.SphereGeometry(1, 8, 6).scale(width, height, depth), tint, x, y, z)
+
+export class ResidentModels
+{
+    constructor(material)
+    {
+        this.material = material
+        this.templates = new Map()
+    }
+
+    create(role, variant)
+    {
+        const key = `${role}:${variant}`
+        if(!this.templates.has(key))
+            this.templates.set(key, this.build(role, variant))
+        return this.templates.get(key).clone()
+    }
+
+    build(role, variant)
+    {
+        const outfit = OUTFITS[role]
+        const skin = SKIN[variant % SKIN.length]
+        const hair = HAIR[variant % HAIR.length]
+        const resident = new THREE.Group()
+        const figure = new THREE.Group()
+        figure.name = 'figure'
+        resident.add(figure)
+
+        const part = (name, pieces, x = 0, y = 0) =>
+        {
+            const mesh = new THREE.Mesh(mergeGeometries(pieces), this.material)
+            for(const geometry of pieces)
+                geometry.dispose()
+            mesh.name = name
+            mesh.position.set(x, y, 0)
+            mesh.castShadow = true
+            mesh.receiveShadow = true
+            figure.add(mesh)
+        }
+
+        const body = [
+            taper(outfit.pants, 0, 0.76, 0, 0.19, 0.19, 0.18, 0.70),
+            taper(outfit.coat, 0, 1.04, 0, 0.23, 0.18, 0.45, 0.69),
+            taper(skin, 0, 1.30, 0, 0.069, 0.081, 0.12),
+            sphere(skin, 0, 1.48, 0, 0.134, 0.167, 0.126),
+            sphere(hair, 0, 1.55, -0.024, 0.140, 0.125, 0.131),
+            box(hair, -0.046, 1.498, 0.117, 0.022, 0.017, 0.017),
+            box(hair, 0.046, 1.498, 0.117, 0.022, 0.017, 0.017),
+            box(skin, 0, 1.468, 0.121, 0.036, 0.040, 0.032)
+        ]
+        if(outfit.apron)
+        {
+            body.push(box(outfit.apron, 0, 1.08, 0.147, 0.23, 0.21, 0.035))
+            body.push(box(outfit.apron, 0, 0.87, 0.121, 0.30, 0.25, 0.045))
+        }
+        part('body', body)
+
+        for(const [side, name] of [[-1, 'left'], [1, 'right']])
+        {
+            const arm = [
+                taper(outfit.coat, 0, -0.17, 0, 0.078, 0.057, 0.40, 0.87),
+                sphere(skin, 0, -0.407, 0.015, 0.052, 0.068, 0.049)
+            ]
+            if(side === 1 && outfit.bag)
+            {
+                arm.push(box('#e7c89e', 0, -0.46, 0.021, 0.066, 0.12, 0.059))
+                arm.push(box(outfit.bag, 0, -0.58, 0.021, 0.18, 0.20, 0.12))
+            }
+            part(`${name}Arm`, arm, side * 0.226, 1.22)
+            part(`${name}Leg`, [
+                taper(outfit.pants, 0, -0.31, 0, 0.093, 0.068, 0.61, 0.90),
+                box('#41383c', 0, -0.62, 0.04, 0.15, 0.13, 0.23)
+            ], side * 0.099, 0.69)
+        }
+        return resident
+    }
+}
+
+export function createResident(models, { role, variant, pace, stops }, terrain, index)
+{
+    const model = models.create(role, variant)
+    const figure = model.getObjectByName('figure')
+    const leftArm = model.getObjectByName('leftArm')
+    const rightArm = model.getObjectByName('rightArm')
+    const leftLeg = model.getObjectByName('leftLeg')
+    const rightLeg = model.getObjectByName('rightLeg')
+    const route = [...stops, ...stops.slice(1, -1).reverse()]
+    let duration = 0
+    const segments = route.map(([x, z, wait, action, facing], i) =>
+    {
+        const [toX, toZ] = route[(i + 1) % route.length]
+        const dx = toX - x
+        const dz = toZ - z
+        const start = duration
+        const depart = start + wait
+        duration = depart + Math.hypot(dx, dz) / pace
+        const heading = Math.atan2(dx, dz)
+        return { x, z, dx, dz, start, depart, end: duration, heading, facing: facing ?? heading, action }
+    })
+    const phase = index * 2.71 + variant * 0.43
+    model.rotation.y = segments[0].facing
+
+    const update = (age, delta) =>
+    {
+        const time = (age + phase) % duration
+        const segment = segments.find(({ end }) => time < end)
+        const { x, z, dx, dz, start, depart, end, heading, facing, action } = segment
+        const walking = time >= depart
+        const progress = walking ? (time - depart) / (end - depart) : 0
+        const worldX = x + dx * progress
+        const worldZ = z + dz * progress
+        model.position.set(worldX, terrain.triangleHeightAt(worldX, worldZ), worldZ)
+        const turn = (walking ? heading : facing) - model.rotation.y
+        model.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 9))
+
+        const stride = walking ? Math.sin((time - depart) * Math.PI * 3.6 * pace) : 0
+        const breath = Math.sin(age * 2 + phase) * 0.012
+        const gesture = Math.sin((time - start) * 3 + phase) * 0.18
+        figure.position.y = walking ? Math.abs(stride) * 0.035 : breath
+        leftLeg.rotation.x = stride * 0.53
+        rightLeg.rotation.x = -stride * 0.53
+        leftArm.rotation.x = walking ? -stride * 0.39 : action === 'work' ? -0.62 + gesture : breath
+        rightArm.rotation.x = walking ? stride * 0.39 : action === 'greet' ? -0.85 + gesture : breath
+    }
+    update(0, 1)
+    return { model, update }
+}

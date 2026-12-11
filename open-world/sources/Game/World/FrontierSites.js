@@ -4,7 +4,7 @@ import { FontLoader } from 'three/addons/loaders/FontLoader.js'
 import { TextGeometry } from 'three/addons/geometries/TextGeometry.js'
 import fontData from '../../data/fonts/helvetiker-bold.json'
 const signFont = new FontLoader().parse(fontData)
-import { color, mix, texture, uv } from 'three/tsl'
+import { attribute, color, mix, texture, uv } from 'three/tsl'
 import { InteractivePoints } from '../InteractivePoints.js'
 import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'
 import { ACTIVITY_ROUTES, DESTINATIONS, GARDEN_LAYOUT, HARBOR_CROSSINGS, MEADOW_ARRIVAL, QUARRY_LAYOUT, RIDGE_LAYOUT, SOUTH_FIELD_LAYOUT, VILLAGE_SQUARE } from './FrontierLayout.js'
@@ -82,7 +82,7 @@ export class FrontierSites
             wrapper.userData.size = bounds.getSize(new THREE.Vector3()).toArray()
             this.assets[key] = wrapper
         }
-        this.population = new FrontierPopulation(this.assets)
+        this.population = new FrontierPopulation(this.assets, new MeshDefaultMaterial({ colorNode: attribute('color', 'vec3') }))
     }
 
     build(definition, terrain, group)

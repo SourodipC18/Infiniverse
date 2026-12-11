@@ -1,9 +1,11 @@
 import * as THREE from 'three/webgpu'
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
+import { RESIDENT_GROUPS } from './FrontierResidentRoutes.js'
+import { ResidentModels, createResident } from './FrontierResidents.js'
 
 const SPAWN_DISTANCE = 52
 const RETIRE_DISTANCE = 64
-const MAX_ACTIVE_CHARACTERS = 16
+const MAX_ACTIVE_CHARACTERS = 24
 
 // Each home and its movement radius stay on the pedestrian or habitat side
 // of the district's roads. The surrounding district chunk owns the group.
@@ -27,9 +29,10 @@ const WILDLIFE = {
 
 export class FrontierPopulation
 {
-    constructor(assets)
+    constructor(assets, residentMaterial)
     {
         this.assets = assets
+        this.residentModels = new ResidentModels(residentMaterial)
         this.districts = new Map()
     }
 
@@ -39,10 +42,12 @@ export class FrontierPopulation
         if(this.districts.has(id))
             return
 
-        const groups = (HABITATS[id] ?? []).filter(({ kind }) => this.assets[kind]).map(habitat => ({
-            ...habitat,
+        const wildlife = (HABITATS[id] ?? []).filter(({ kind }) => this.assets[kind])
+        const residents = (RESIDENT_GROUPS[id] ?? []).map(routines => ({ routines, homes: routines.map(({ stops }) => stops[0]) }))
+        const groups = [...wildlife, ...residents].map(group => ({
+            ...group,
             site,
-            animals: [],
+            members: [],
             age: 0
         }))
         if(groups.length)
@@ -63,25 +68,28 @@ export class FrontierPopulation
 
     spawn(group)
     {
-        const { site, kind, homes } = group
-        const { scale, lift } = WILDLIFE[kind]
+        const { site, kind, homes, routines } = group
         group.age = 0
-        group.animals = homes.map(([x, z], index) =>
+        group.members = routines
+            ? routines.map((routine, index) => createResident(this.residentModels, routine, site.terrain, index))
+            : homes.map(([x, z], index) =>
         {
+            const { scale, lift } = WILDLIFE[kind]
             const model = cloneSkeleton(this.assets[kind])
             model.position.set(x, site.terrain.triangleHeightAt(x, z) + lift, z)
             model.scale.setScalar(scale)
             const phase = index * 2.4 + x * 0.04
             model.rotation.y = phase
-            site.group.add(model)
             return { model, homeX: x, homeZ: z, phase, alert: 0 }
         })
+        for(const { model } of group.members)
+            site.group.add(model)
     }
 
     despawn(group)
     {
         const skeletons = new Set()
-        for(const { model } of group.animals)
+        for(const { model } of group.members)
         {
             model.removeFromParent()
             model.traverse(child =>
@@ -92,7 +100,7 @@ export class FrontierPopulation
         }
         for(const skeleton of skeletons)
             skeleton.dispose()
-        group.animals.length = 0
+        group.members.length = 0
     }
 
     update(position, delta)
@@ -103,10 +111,10 @@ export class FrontierPopulation
             for(const group of groups)
             {
                 const distance = Math.min(...group.homes.map(([x, z]) => Math.hypot(x - position.x, z - position.z)))
-                const limit = group.animals.length ? RETIRE_DISTANCE : SPAWN_DISTANCE
+                const limit = group.members.length ? RETIRE_DISTANCE : SPAWN_DISTANCE
                 if(distance > limit)
                 {
-                    if(group.animals.length)
+                    if(group.members.length)
                         this.despawn(group)
                 }
                 else
@@ -125,23 +133,32 @@ export class FrontierPopulation
                 remaining -= group.homes.length
                 selected.push(group)
             }
-            else if(group.animals.length)
+            else if(group.members.length)
                 this.despawn(group)
         }
         for(const group of selected)
         {
-            if(group.animals.length)
-                this.moveWildlife(group, position, Math.min(delta, 0.05))
-            else
+            if(!group.members.length)
+            {
                 this.spawn(group)
+                continue
+            }
+            const step = Math.min(delta, 0.05)
+            group.age += step
+            if(group.routines)
+            {
+                for(const member of group.members)
+                    member.update(group.age, step)
+            }
+            else
+                this.moveWildlife(group, position, step)
         }
     }
 
     moveWildlife(group, position, delta)
     {
-        const { site, kind, radius, animals } = group
-        group.age += delta
-        for(const animal of animals)
+        const { site, kind, radius, members } = group
+        for(const animal of members)
         {
             const { model, homeX, homeZ, phase } = animal
             const nearby = Math.hypot(model.position.x - position.x, model.position.z - position.z) < 6
