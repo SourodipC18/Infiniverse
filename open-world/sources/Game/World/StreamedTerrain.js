@@ -5,6 +5,7 @@ import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'
 import { Frontier, roadDistance, terrainRandom } from './Frontier.js'
 import { districtPathDistance, DESTINATIONS, QUARRY_LAYOUT, RIDGE_LAYOUT, ROADSIDE_PULLOUTS, SOUTH_FIELDS, SOUTH_FIELD_LAYOUT, WEST_QUARRY, HIGHWAY_HALF_WIDTH, destinationAt, frontageAccessDistance, gardenBedDistance, highwayWidthAt, nearestRoad, quarryCutDistance, quarryRoadHeight, routeDistance, southFieldBedDistance, villageRoadBlend } from './FrontierLayout.js'
 import { SURFACE_GRID_SIZE, SURFACE_CELL_SIZE, SURFACE_MIN_HEIGHT, SURFACE_HEIGHT_RANGE } from '../Terrain.js'
+import { wildlifeGrassFactor } from './FrontierWildlife.js'
 
 const CHUNK_SIZE = 48
 const CELLS = 32
@@ -230,7 +231,7 @@ export class StreamedTerrain
                         const cropClearance = smooth(cropDistance / 0.95)
                         const quarryGrass = quarry ? smooth((quarryCutDistance(worldX, worldZ) - 0.94) / 0.26) : 1
                         samples[offset + 1] = Math.round(255 * dry * clearing * cropClearance * smooth((path - 2.8 - edge) / 2.8)
-                            * smooth((highwayDistance - highwayWidth - edge) / 3.1) * quarryGrass)
+                            * smooth((highwayDistance - highwayWidth - edge) / 3.1) * quarryGrass * wildlifeGrassFactor(worldX, worldZ))
                         samples[offset + 2] = Math.round(255 * THREE.MathUtils.clamp(-height / 1.5, 0, 1))
                         samples[offset + 3] = Math.round(255 * THREE.MathUtils.clamp((height - SURFACE_MIN_HEIGHT) / SURFACE_HEIGHT_RANGE, 0, 1))
                     }

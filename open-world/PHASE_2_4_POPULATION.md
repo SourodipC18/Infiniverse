@@ -73,3 +73,19 @@ Routes use staggered walks, different pause lengths, and work, greeting,
 and lookout poses. The integration check samples the routes for clearance
 from solid scenery, road lanes, and timed activities. It also checks
 grounding, the crowd budget, and cleanup at every stop.
+
+## Orchard and field wildlife in 2.4.5
+
+- **Cherry Gardens.** Four cats forage in a short-grass strip between
+  the orchard rows north of Orchard Lane. Look north from Orchard Lane
+  around `[333, 14]` or east from the Packing Lane end. Three owls also
+  remain near the tool-shed tree line.
+- **South Field Market.** Four farm cats forage along the east edge of
+  the south orchard. Follow the signed Field Loop from either Market
+  Bridge or the south highway return. Look west from the south approach
+  near `[128, 834]`.
+
+The cats use separate foraging patches, pause to rest, and regroup at
+their home spots on staggered schedules. The integration check follows a
+full cycle from two approaches per site and checks ground, crop, and
+road clearance.

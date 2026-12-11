@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import * as THREE from 'three/webgpu'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { DESTINATIONS, DRIVING_ROUTES, GARDEN_LAYOUT, HARBOR_CROSSINGS, HIGHWAYS, QUARRY_LAYOUT, RIDGE_LAYOUT, ROADSIDE_FRONTAGES, SIDE_ROADS, SOUTH_FIELD_LAYOUT, activityPathDistance, nearestRoad, pointAlongRoad, southFieldBedDistance } from '../sources/Game/World/FrontierLayout.js'
+import { DESTINATIONS, DRIVING_ROUTES, GARDEN_LAYOUT, HARBOR_CROSSINGS, HIGHWAYS, QUARRY_LAYOUT, RIDGE_LAYOUT, ROADSIDE_FRONTAGES, SIDE_ROADS, SOUTH_FIELD_LAYOUT, activityPathDistance, gardenBedDistance, nearestRoad, pointAlongRoad, southFieldBedDistance } from '../sources/Game/World/FrontierLayout.js'
 globalThis.ProgressEvent = class { constructor(type, fields) { Object.assign(this, { type }, fields) } }
 const root = new URL('../', import.meta.url)
 async function loadGeometry(path) {
@@ -121,7 +121,7 @@ for(const definition of DESTINATIONS) {
    for(const [otherX, otherZ] of homes.slice(index + 1))
     assert.ok(Math.hypot(x - otherX, z - otherZ) > radius * 2 + 1.65, 'Wildlife need room to move independently')
    const road = nearestRoad(x, z)
-   assert.ok(road.distance - radius >= (road.road.highway ? 6 : 2.5), 'Wildlife movement must clear vehicle lanes')
+   assert.ok(road.distance - radius >= (road.road.highway ? 6 : 2.5), `${definition.name} habitat [${x}, ${z}] must clear vehicle lanes`)
    assert.ok(activityPathDistance(definition, x, z) > radius + 3, 'Wildlife must clear activity routes')
    for(const solid of site.solids) {
     if(solid.shape !== 'cuboid' || solid.category === 'floor') continue
@@ -422,6 +422,37 @@ assert.equal(activePopulation('grove').length, 7)
 assertGrounded(activePopulation('grove').slice(0, 4))
 assertGrounded(activePopulation('grove').slice(4), 0.12)
 console.log('PASS: adjacent wildlife groups stream, remain grounded, unload, and return at the same homes')
+
+for(const [id, approaches] of [
+ ['grove', [[327, 14], [319, 5]]],
+ ['fields', [[128, 825], [127, 844]]]
+]) {
+ for(const [x, z] of approaches) {
+  updatePopulation(x, z)
+  const cats = activePopulation(id).filter(animal => animal.forage)
+  assert.equal(cats.length, 4)
+  const behavior = new Map(cats.map(animal => [animal, new Set()]))
+  const groundHeight = home => terrain.triangleHeightAt(home.homeX, home.homeZ)
+  for(let frame = 0; frame < 360; frame++) {
+   sites.population.update(position, 0.05)
+   for(const [a, states] of behavior) {
+    const { x, y, z } = a.model.position
+    const ground = terrain.triangleHeightAt(x, z)
+    assert.ok(ground > game.water.surfaceElevation + 0.15 && Math.abs(ground - groundHeight(a)) < 0.45)
+    assert.ok(y >= ground && y - ground < 0.13, 'A walking cat must follow the terrain')
+    const { road, distance } = nearestRoad(x, z)
+    assert.ok(distance > (road.highway ? 6 : 2.5), 'A cat must stay outside the driveable lane')
+    assert.ok(southFieldBedDistance(x, z) > 0.9 && gardenBedDistance(x, z) > 0.9, 'Wildlife may not enter crop beds')
+    if(Math.hypot(x - a.homeX, z - a.homeZ) < 0.08 && a.model.scale.y < 0.61) states.add('rest')
+    if(Math.hypot(x - a.homeX - a.forage[0], z - a.homeZ - a.forage[1]) < 0.08) states.add('forage')
+   }
+  }
+  assert.ok([...behavior.values()].every(states => states.size === 2), 'Every cat must forage and return to rest')
+  move(9000, 9000)
+  assert.ok(cats.every(({ model }) => !model.parent))
+ }
+}
+console.log('PASS: orchard and field cats forage and regroup on dry ground, clear of lanes and crop beds')
 
 for(const { id, x, z } of DESTINATIONS) {
  move(x, z)
