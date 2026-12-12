@@ -177,5 +177,13 @@ export function createResident(models, { role, variant, pace, stops }, terrain, 
             : walking ? stride * 0.39 : action === 'greet' ? -0.85 + gesture : breath
     }
     update(0, 1)
-    return { model, update }
+    const reactionPose = (stride, startled) =>
+    {
+        figure.position.y = Math.abs(stride) * 0.04
+        leftLeg.rotation.x = stride * 0.65
+        rightLeg.rotation.x = -stride * 0.65
+        leftArm.rotation.x = -stride * 0.48 - (startled ? 0.24 : 0)
+        rightArm.rotation.x = carrying ? -0.55 : stride * 0.48 - (startled ? 0.31 : 0)
+    }
+    return { model, update, reactionPose, routineAge: 0 }
 }

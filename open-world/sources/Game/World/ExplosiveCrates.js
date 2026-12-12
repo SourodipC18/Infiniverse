@@ -193,6 +193,7 @@ export class ExplosiveCrates
             vehicle.registerImpact(2)
         this.playExplosionSound(impact)
         this.game.world.fireballs.create(impact, 4, 4)
+        terrain.frontier.sites.population.addImpact(impact)
         this.clearMeteor()
     }
 

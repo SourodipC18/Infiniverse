@@ -1025,7 +1025,8 @@ export class FrontierSites
             this.activities.notify(site.name)
         if(this.game.inputs.filters.has('wandering'))
             this.lastSite = site
-        this.population.update(position, this.game.ticker.deltaScaled)
+        const velocity = this.game.physicalVehicle.chassis?.physical.body.linvel() ?? { x: 0, z: 0 }
+        this.population.update(position, this.game.ticker.deltaScaled, velocity)
         this.activities.update(position)
     }
 

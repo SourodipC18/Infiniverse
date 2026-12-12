@@ -3,6 +3,7 @@ import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
 import { RESIDENT_GROUPS } from './FrontierResidentRoutes.js'
 import { ResidentModels, createResident } from './FrontierResidents.js'
 import { WILDLIFE_HABITATS } from './FrontierWildlife.js'
+import { updateReaction, vehicleApproach } from './FrontierAvoidance.js'
 
 const SPAWN_DISTANCE = 52
 const RETIRE_DISTANCE = 64
@@ -20,6 +21,7 @@ export class FrontierPopulation
         this.assets = assets
         this.residentModels = new ResidentModels(residentMaterial)
         this.districts = new Map()
+        this.impacts = []
     }
 
     attach(site)
@@ -67,7 +69,7 @@ export class FrontierPopulation
             const phase = index * 2.4 + x * 0.04
             model.rotation.y = phase
             const duration = 11 + index * 1.15
-            return { model, homeX: x, homeZ: z, phase, duration, forage: forage?.[index], alert: 0 }
+            return { model, homeX: x, homeZ: z, radius: group.radius, lift, phase, duration, forage: forage?.[index] }
         })
         for(const { model } of group.members)
             site.group.add(model)
@@ -90,7 +92,12 @@ export class FrontierPopulation
         group.members.length = 0
     }
 
-    update(position, delta)
+    addImpact(position)
+    {
+        this.impacts.push(position.clone())
+    }
+
+    update(position, delta, velocity)
     {
         const candidates = []
         for(const { groups } of this.districts.values())
@@ -123,6 +130,8 @@ export class FrontierPopulation
             else if(group.members.length)
                 this.despawn(group)
         }
+        const approach = vehicleApproach(position, velocity)
+        const step = Math.min(delta, 0.05)
         for(const group of selected)
         {
             if(!group.members.length)
@@ -130,34 +139,38 @@ export class FrontierPopulation
                 this.spawn(group)
                 continue
             }
-            const step = Math.min(delta, 0.05)
             group.age += step
             if(group.routines)
             {
                 for(const member of group.members)
-                    member.update(group.age, step)
+                {
+                    if(!updateReaction(member, group.site, approach, this.impacts, step))
+                    {
+                        member.routineAge += step
+                        member.update(member.routineAge, step)
+                    }
+                }
             }
             else
-                this.moveWildlife(group, position, step)
+                this.moveWildlife(group, approach, step)
         }
+        this.impacts.length = 0
     }
 
-    moveWildlife(group, position, delta)
+    moveWildlife(group, approach, delta)
     {
         const { site, kind, radius, members } = group
         const { lift, scale, pace: defaultPace, hop } = WILDLIFE[kind]
         for(const animal of members)
         {
+            if(updateReaction(animal, site, approach, this.impacts, delta))
+                continue
             const { model, homeX, homeZ, phase } = animal
-            const nearby = Math.hypot(model.position.x - position.x, model.position.z - position.z) < 6
-            animal.alert = nearby ? 1 : Math.max(0, animal.alert - delta * 0.35)
-            const pace = animal.alert ? 2.8 : group.pace ?? defaultPace
-            const heading = nearby
-                ? Math.atan2(homeZ - position.z, homeX - position.x)
-                : group.age * 0.5 + phase
+            const pace = group.pace ?? defaultPace
+            const heading = group.age * 0.5 + phase
             let targetX = homeX + Math.cos(heading) * radius
             let targetZ = homeZ + Math.sin(heading) * radius
-            if(animal.forage && !nearby)
+            if(animal.forage)
             {
                 const cycle = ((group.age + phase) % animal.duration) / animal.duration
                 const foraging = cycle >= 0.24 && cycle < 0.68
@@ -175,7 +188,7 @@ export class FrontierPopulation
                 const turn = Math.atan2(dx, dz) - model.rotation.y
                 model.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 9))
             }
-            const gait = distance > 0.02 ? Math.abs(Math.sin(group.age * (animal.alert ? 13 : 5) + phase)) * (animal.alert ? Math.max(0.12, hop) : hop) : 0
+            const gait = distance > 0.02 ? Math.abs(Math.sin(group.age * 5 + phase)) * hop : 0
             const posture = distance <= 0.02 && animal.forage ? 0.85 + 0.018 * Math.sin(group.age * 2 + phase) : 1
             model.scale.y = THREE.MathUtils.damp(model.scale.y, scale * posture, 9, delta)
             model.position.y = site.terrain.triangleHeightAt(model.position.x, model.position.z) + lift + gait
