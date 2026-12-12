@@ -170,6 +170,8 @@ export class ExplosiveCrates
         }
 
         const meteor = this.meteor
+        const population = terrain.frontier.sites.population
+        population.addImpact(meteor.target)
         meteor.age += delta
         const progress = Math.min(1, meteor.age / METEOR_FALL_TIME)
         meteor.path.start.copy(meteor.group.position)
@@ -180,6 +182,7 @@ export class ExplosiveCrates
         const chassis = body.translation()
         meteor.path.closestPointToPoint(chassis, true, meteor.contact)
         const directHit = body.isEnabled() && meteor.contact.distanceTo(chassis) < 1.35
+            && this.allowsMeteor(terrain, meteor.contact.x, meteor.contact.z)
         if(!directHit && progress < 1)
             return
 
@@ -193,24 +196,40 @@ export class ExplosiveCrates
             vehicle.registerImpact(2)
         this.playExplosionSound(impact)
         this.game.world.fireballs.create(impact, 4, 4)
-        terrain.frontier.sites.population.addImpact(impact)
+        population.addImpact(impact)
         this.clearMeteor()
+    }
+
+    allowsMeteor(terrain, x, z)
+    {
+        const highway = terrain.isOutside(x, z) ? nearestRoad(x, z, true) : null
+        return !(highway && highway.distance < HIGHWAY_HALF_WIDTH + 5) &&
+            ridgePulloutDistance(x, z) >= 5 && southFieldYardDistance(x, z) >= 5 && quarryStoppingDistance(x, z) >= 5 &&
+            !terrain.frontier.sites.safety.blocksMeteor(x, z)
     }
 
     spawnMeteor(terrain, body)
     {
         const velocity = body.linvel()
-        const angle = Math.random() * Math.PI * 2
-        const radius = Math.random() < 0.3 ? 0 : 7 + Math.random() * 11
         const lead = new THREE.Vector3(velocity.x, 0, velocity.z).multiplyScalar(METEOR_FALL_TIME).clampLength(0, 20)
-        const target = new THREE.Vector3().copy(body.translation()).add(lead)
-        target.x += Math.cos(angle) * radius
-        target.z += Math.sin(angle) * radius
-        const highway = terrain.isOutside(target.x, target.z) ? nearestRoad(target.x, target.z, true) : null
-        if((highway && highway.distance < HIGHWAY_HALF_WIDTH + 5) || ridgePulloutDistance(target.x, target.z) < 5 ||
-            southFieldYardDistance(target.x, target.z) < 5 || quarryStoppingDistance(target.x, target.z) < 5)
+        const center = new THREE.Vector3().copy(body.translation()).add(lead)
+        const target = center.clone()
+        let angle = Math.random() * Math.PI * 2
+        let found = false
+        for(let attempt = 0; attempt < 5; attempt++)
         {
-            // Keep blast targets away from through lanes and signed stopping areas.
+            const radius = attempt === 0 && Math.random() < 0.3 ? 0 : 7 + Math.random() * 11 + attempt * 2
+            target.x = center.x + Math.cos(angle) * radius
+            target.z = center.z + Math.sin(angle) * radius
+            if(this.allowsMeteor(terrain, target.x, target.z))
+            {
+                found = true
+                break
+            }
+            angle += Math.PI * 0.76
+        }
+        if(!found)
+        {
             this.meteorDelay = 0.65
             return
         }

@@ -491,6 +491,9 @@ export class Player
                 ? respawnName
                 : respawnName ? this.game.respawns.getByName(respawnName) : this.game.respawns.getClosest(this.position)
 
+            this.game.world?.floor?.streamedTerrain?.frontier.sites.onRespawn()
+            this.game.world?.explosiveCrates?.clearMeteor()
+
             // Update physical vehicle
             this.game.physicalVehicle.moveTo(
                 respawn.position,

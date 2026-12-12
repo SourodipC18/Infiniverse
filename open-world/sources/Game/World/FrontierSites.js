@@ -11,6 +11,7 @@ import { ACTIVITY_ROUTES, DESTINATIONS, GARDEN_LAYOUT, HARBOR_CROSSINGS, MEADOW_
 import { FrontierActivities } from './FrontierActivities.js'
 import { FrontierPopulation } from './FrontierPopulation.js'
 import { FrontierTraffic } from './FrontierTraffic.js'
+import { FrontierSafety } from './FrontierSafety.js'
 
 const HEIGHT = 0.23
 const Y_AXIS = new THREE.Vector3(0, 1, 0)
@@ -84,14 +85,16 @@ export class FrontierSites
             this.assets[key] = wrapper
         }
         this.population = new FrontierPopulation(this.assets, new MeshDefaultMaterial({ colorNode: attribute('color', 'vec3') }))
-        this.traffic = new FrontierTraffic(game)
+        this.safety = new FrontierSafety(this.loadedSites)
+        this.traffic = new FrontierTraffic(game, this.safety)
     }
 
     build(definition, terrain, group)
     {
         const { x, z, start, heading, id } = definition
         const site = {
-            definition, group, points: [], gates: [], hazards: [], freeHazards: [], solids: [], geometries: [],
+            definition, group, points: [], gates: [], hazards: [], freeHazards: [], solids: [], geometries: [], ramps: [],
+            safety: this.safety,
             batches: new Map(), terrain,
             start: new THREE.Vector3(x + start[0], terrain.triangleHeightAt(x + start[0], z + start[1]), z + start[1])
         }
@@ -603,6 +606,7 @@ export class FrontierSites
         site.physical = site.solids.length ? this.game.physics.getPhysical({
             type: 'fixed', position: { x, y: 0, z }, colliders: site.solids
         }) : null
+        this.safety.markCourse(site)
         this.loadedSites.add(site)
         this.population.attach(site)
         site.serviceMaterial = this.districtMaterials.wood
@@ -612,6 +616,7 @@ export class FrontierSites
 
     addRamp(site, x, z, baseline, length = 6.7, width = 2.35, rise = 1.65, angle = 0)
     {
+        site.ramps.push({ x, z, length, width, angle })
         const ground = (along, across) => site.terrain.triangleHeightAt(
             x + along * Math.cos(angle) + across * Math.sin(angle),
             z - along * Math.sin(angle) + across * Math.cos(angle)
@@ -1030,9 +1035,16 @@ export class FrontierSites
         if(this.game.inputs.filters.has('wandering'))
             this.lastSite = site
         const velocity = this.game.physicalVehicle.chassis?.physical.body.linvel() ?? { x: 0, z: 0 }
-        this.population.update(position, this.game.ticker.deltaScaled, velocity)
-        this.traffic.update(position, velocity, Math.min(this.game.ticker.deltaScaled, 0.05))
         this.activities.update(position)
+        this.population.update(position, this.game.ticker.deltaScaled, velocity, this.activities.active?.site)
+        this.traffic.update(position, velocity, Math.min(this.game.ticker.deltaScaled, 0.05))
+    }
+
+    onRespawn()
+    {
+        if(this.activities.active)
+            this.activities.stop('Run ended. Return to the start to retry.')
+        this.population.releaseReactions()
     }
 
     unload(site)

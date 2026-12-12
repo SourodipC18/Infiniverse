@@ -52,6 +52,8 @@ function clearPath(site, position, x, z)
     {
         const px = THREE.MathUtils.lerp(position.x, x, progress)
         const pz = THREE.MathUtils.lerp(position.z, z, progress)
+        if(site.safety && !site.safety.allowsRefuge(site, position, px, pz))
+            return false
         const py = terrain.triangleHeightAt(px, pz)
         if(py < waterHeight + 0.12 || Math.abs(py - position.y) > 0.7)
             return false

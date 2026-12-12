@@ -391,7 +391,7 @@ export class Frontier
         for(const chunk of chunks.values())
         {
             const { site, hazards } = chunk.frontier
-            const currentHazards = site ? [...site.freeHazards, ...(this.sites.activities.active?.site === site ? site.hazards : [])] : hazards
+            const currentHazards = site ? (this.sites.activities.active?.site === site ? site.hazards : site.freeHazards) : hazards
             for(const hazard of currentHazards)
             {
                 if(hazard.spent || !wandering)

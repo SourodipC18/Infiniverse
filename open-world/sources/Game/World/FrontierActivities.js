@@ -69,6 +69,7 @@ export class FrontierActivities
         if(this.active)
             this.stop('')
         const { definition, start } = site
+        this.disarmPending(site.freeHazards)
         for(const hazard of site.hazards)
         {
             hazard.spent = false
@@ -92,11 +93,21 @@ export class FrontierActivities
         const site = this.active?.site
         for(const gate of site?.gates ?? [])
             gate.marker.visible = false
+        this.disarmPending(site?.hazards)
         this.active = null
         if(message)
             this.notify(message, retry ? site : null)
         else
             this.panel.hidden = true
+    }
+
+    disarmPending(hazards = [])
+    {
+        for(const hazard of hazards)
+        {
+            hazard.delay = null
+            hazard.marker.visible = false
+        }
     }
 
     unload(site)

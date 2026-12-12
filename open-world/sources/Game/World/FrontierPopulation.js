@@ -97,7 +97,23 @@ export class FrontierPopulation
         this.impacts.push(position.clone())
     }
 
-    update(position, delta, velocity)
+    releaseReactions()
+    {
+        this.impacts.length = 0
+        for(const { groups } of this.districts.values())
+        {
+            for(const group of groups)
+            {
+                for(const member of group.members)
+                {
+                    if(member.reaction)
+                        member.reaction.time = 0
+                }
+            }
+        }
+    }
+
+    update(position, delta, velocity, activeSite)
     {
         const candidates = []
         for(const { groups } of this.districts.values())
@@ -146,6 +162,12 @@ export class FrontierPopulation
                 {
                     if(!updateReaction(member, group.site, approach, this.impacts, step))
                     {
+                        const { x, z } = member.model.position
+                        if(activeSite === group.site && group.site.safety?.spectatorArea(group.site, x, z))
+                        {
+                            member.watch(position, step)
+                            continue
+                        }
                         member.routineAge += step
                         member.update(member.routineAge, step)
                     }

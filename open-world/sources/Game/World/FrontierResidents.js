@@ -185,5 +185,11 @@ export function createResident(models, { role, variant, pace, stops }, terrain, 
         leftArm.rotation.x = -stride * 0.48 - (startled ? 0.24 : 0)
         rightArm.rotation.x = carrying ? -0.55 : stride * 0.48 - (startled ? 0.31 : 0)
     }
-    return { model, update, reactionPose, routineAge: 0 }
+    const watch = (position, delta) =>
+    {
+        reactionPose(0, false)
+        const turn = Math.atan2(position.x - model.position.x, position.z - model.position.z) - model.rotation.y
+        model.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 5))
+    }
+    return { model, update, reactionPose, watch, routineAge: 0 }
 }

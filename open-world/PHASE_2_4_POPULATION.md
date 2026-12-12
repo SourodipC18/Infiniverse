@@ -123,3 +123,16 @@ Service vehicles brake for crossing traffic and a blocked lane. Their
 turnarounds are on local approaches away from highways and stunt routes.
 Leaving a district unloads the vehicle and its collider. On return, the
 vehicle begins another run at its bay.
+
+## Activities and hazards in 2.4.9
+
+The Meadow and Birch viewing areas keep spectators outside the timed
+lanes. Spectators face the course during a run and resume their routines
+when it ends. Jump approaches, landings, and the Cherry Gardens crate
+yard have protected boundaries for retreat paths and service traffic.
+
+Meteors look for a landing site away from busy squares, viewing areas,
+through lanes, and course boundaries. A landing marker gives nearby
+residents and wildlife time to retreat during free roam. Starting an
+activity disarms nearby free-play stacks, and cancelling a run or
+respawning clears pending challenge blasts. Retry rearms the challenge.

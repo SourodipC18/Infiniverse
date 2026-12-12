@@ -22,9 +22,10 @@ const VEHICLE_SCALE = 0.8
 
 export class FrontierTraffic
 {
-    constructor(game)
+    constructor(game, safety)
     {
         this.game = game
+        this.safety = safety
         this.sites = new Map()
     }
 
@@ -181,7 +182,8 @@ export class FrontierTraffic
         for(const car of active)
         {
             const actors = [{ position, velocity }, ...vehicles.filter(actor => actor.car !== car)]
-            car.yielding = this.mustYield(car, actors)
+            const next = car.curve.getPointAt(((car.station + 3.5) % car.length) / car.length)
+            car.yielding = this.safety?.blocksLane(next.x, next.z, 1.2) || this.mustYield(car, actors)
             car.pause = Math.max(0, car.pause - delta)
             const desired = car.yielding || car.pause > 0 ? 0 : car.definition.speed
             const acceleration = desired < car.speed ? 8 : 2.2

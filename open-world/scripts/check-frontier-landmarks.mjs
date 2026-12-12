@@ -105,6 +105,9 @@ for(const definition of DESTINATIONS) {
      const where = `${definition.name} ${role} near [${px.toFixed(2)}, ${pz.toFixed(2)}]`
      assert.ok(!road || road.distance >= (road.road.highway ? 6.1 : 2.45), `${where} approaches ${road?.road.id} at ${road?.distance.toFixed(2)} m`)
      assert.ok(activityPathDistance(definition, px, pz) > 4, `${where} intersects an activity route`)
+     assert.ok(!sites.safety.blocksLane(px, pz), `${where} crosses a protected course or jump landing`)
+     if(definition.id === 'circuit' || definition.id === 'overlook')
+      assert.ok(sites.safety.spectatorArea(site, px, pz), `${where} leaves the viewing area`)
      for(const solid of site.solids) {
       if(solid.shape !== 'cuboid' || solid.category === 'floor') continue
       const offset = new THREE.Vector3(px - definition.x - solid.position.x, 0, pz - definition.z - solid.position.z)
@@ -307,12 +310,53 @@ for(const definition of DESTINATIONS) {
   assert.equal(sites.activities.resultSite, site)
   sites.activities.start(site)
   assert.ok(site.hazards.every(crate => !crate.spent && crate.mesh.visible))
+  assert.ok(sites.safety.blocksMeteor(site.start.x, site.start.z))
+  waitAt(site.hazards[0].mesh.position, 1)
+  assert.ok(site.hazards[0].delay > 0)
+  sites.onRespawn()
+  assert.equal(sites.activities.active, null)
+  assert.ok(site.hazards.every(crate => crate.delay === null && !crate.marker.visible))
+  waitAt(site.hazards[0].mesh.position, 35)
+  assert.equal(blasts, 6, 'The abandoned chain must disarm before returning to free roam')
   console.log('Cherry Gardens roads clear structures and trunks. Both crate chains complete and retry rearms six crates.')
  }
- if(site.gates.length) { sites.activities.start(site);for(const gate of site.gates) {sites.activities.previous.copy(gate.position);sites.activities.update(gate.position.clone().setY(Math.max(3,gate.height+1)))} assert.equal(sites.activities.active,null) }
+ if(site.gates.length) {
+  const { population, activities, safety } = sites
+  for(const gate of site.gates)
+   assert.ok(safety.blocksMeteor(gate.position.x, gate.position.z), 'Gate lanes must be protected')
+  for(const ramp of site.ramps) {
+   const landingX = ramp.x + Math.cos(ramp.angle) * (ramp.length + 8)
+   const landingZ = ramp.z - Math.sin(ramp.angle) * (ramp.length + 8)
+   assert.ok(safety.blocksLane(landingX, landingZ), 'Ramp landings must be protected')
+  }
+  population.update(site.start, 0.05)
+  const crowd = population.districts.get(definition.id).groups.filter(group => group.routines).flatMap(group => group.members)
+  assert.ok(crowd.length > 0)
+  const free = site.freeHazards[0]
+  if(free) { free.delay = 0.01; free.marker.visible = true }
+  activities.start(site)
+  assert.ok(!free || (free.delay === null && !free.marker.visible))
+  const ages = crowd.map(member => member.routineAge)
+  population.update(site.start, 0.05, undefined, site)
+  assert.deepEqual(crowd.map(member => member.routineAge), ages, 'Spectators should watch during the run')
+  activities.update(site.start.clone().setX(definition.x + definition.radius + 22))
+  assert.equal(activities.active, null)
+  assert.equal(activities.resultSite, site)
+  population.update(site.start, 0.05)
+  assert.ok(crowd.every((member, i) => member.routineAge > ages[i]), 'Spectators should resume after abandonment')
+  activities.start(activities.resultSite)
+  for(const gate of site.gates) {
+   activities.previous.copy(gate.position)
+   activities.update(gate.position.clone().setY(Math.max(3, gate.height + 1)))
+  }
+  assert.equal(activities.active, null)
+  assert.equal(activities.resultSite, site)
+  assert.ok(site.gates.every(gate => !gate.marker.visible))
+ }
  sites.unload(site);assert.equal(points.size,0);assert.equal(bodies.size,0);assert.equal(sites.loadedSites.size,0)
 }
 console.log('PASS: source assets, finite transforms/colliders, clear habitats, gate completion and cleanup')
+console.log('PASS: spectator boundaries, course and landing protection, abandonment, retry, finish, and respawn')
 
 const { StreamedTerrain } = await moduleFrom('sources/Game/World/StreamedTerrain.js', {
  "from './Frontier.js'": `from '${frontierUrl}'`,
