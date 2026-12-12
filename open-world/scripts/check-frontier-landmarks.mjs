@@ -884,3 +884,40 @@ for(const gateway of GATEWAYS) {
  move(9000, 9000)
 }
 console.log('PASS: four 2 km gates, drive-in clearance, turnout grading, directional braking and streamed cleanup')
+
+const connectors = ['east-north', 'north-west', 'west-south', 'south-east']
+for(const road of [...HIGHWAYS, ...SIDE_ROADS.filter(road => connectors.includes(road.id))]) {
+ for(let station = road.highway ? 135 : 18; station < road.length - 9; station += 154) {
+  const { x, z, tx, tz } = pointAlongRoad(road, station)
+  position.set(x, terrain.triangleHeightAt(x, z) + 1.2, z)
+  camera.copy(position)
+  velocity.set(tx, 0, tz).multiplyScalar(road.highway ? 500 / 3.6 : 22)
+  terrain.update()
+  const cx = Math.floor(x / 48), cz = Math.floor(z / 48)
+  const ahead = position.clone().addScaledVector(velocity, 0.35)
+  const current = terrain.chunks.get(`${cx}:${cz}`)
+  assert.ok(current && terrain.chunks.has(`${Math.floor(ahead.x / 48)}:${Math.floor(ahead.z / 48)}`),
+   `${road.id} should have collision at and ahead of station ${station}`)
+  assert.ok(terrain.chunks.size <= 36, 'Driving windows must stay bounded')
+  const vertices = chunk => chunk.mesh.geometry.getAttribute('position')
+  const left = vertices(current)
+  assert.equal(current.physical.colliders[0].parameters[0], left.array)
+  const stride = Math.sqrt(left.count)
+  const east = terrain.chunks.get(`${cx + 1}:${cz}`)
+  const south = terrain.chunks.get(`${cx}:${cz + 1}`)
+  if(east) {
+   const next = vertices(east)
+   for(let row = 0; row < stride; row++)
+    assert.equal(left.getY(row * stride + stride - 1), next.getY(row * stride))
+  }
+  if(south) {
+   const next = vertices(south)
+   for(let column = 0; column < stride; column++)
+    assert.equal(left.getY((stride - 1) * stride + column), next.getY(column))
+  }
+ }
+}
+move(9000, 9000)
+assert.equal(sites.loadedSites.size, 0)
+assert.equal(scenery.gateways.loaded.size, 0)
+console.log('PASS: cruise and boost preload, visible terrain and collision seams, and bounded chunks across all connecting corridors')

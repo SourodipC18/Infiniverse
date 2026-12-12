@@ -471,6 +471,9 @@ export const ROAD_SIGNS = [
     { road: east, station: 372, side: 1, label: 'CHERRY GARDENS', detail: 'EAST ORCHARD ENTRANCE' },
     { road: eastDistricts, station: 219, side: 1, label: 'BIRCH OVERLOOK', detail: 'FOLLOW THE ORCHARD ROAD' },
     { road: eastDistricts, station: 312, side: -1, reverse: true, label: 'BIRCH OVERLOOK', detail: 'SLALOM AND LOOKOUT AHEAD' },
+    ...[[east, 1095], [north, 178], [west, 1640], [south, 681]].map(([road, station]) => ({
+        road, station, side: 1, label: 'CURVE AHEAD', detail: 'EASE OFF BOOST'
+    })),
     ...SPEED_PADS.map(({ road, station }) => ({
         road, station: station - 30, side: 1, label: '500 KM/H SPEED PAD', detail: 'BLUE CHEVRONS IN OUTBOUND LANE'
     })),

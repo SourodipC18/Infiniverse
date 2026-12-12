@@ -36,7 +36,9 @@ The island survey now includes an offshore storm and an electrical field. A coll
 
 ## Open-world roadmap
 
-The next release expands the starting planet into four connected regions. The milestones below describe planned work. The Vercel link above still opens the Twilight Island release.
+Phase 2 expands the starting planet into four connected regions. Run the
+[open-world game](open-world/INFINIVERSE.md) locally to play this release.
+The Vercel link above opens the Twilight Island release.
 
 | Milestone | Deliverable |
 | --- | --- |
@@ -47,7 +49,7 @@ The next release expands the starting planet into four connected regions. The mi
 | 2.5 | Meadow Dirt Circuit and Ridge Drop add timed terrain jumps. Meadow has breakable barricades. Outbound pads on West Quarry and South Field highways launch at 500 km/h. |
 | 2.6 | Four repeatable regional activities and four roadside discoveries. |
 | 2.7 | East, North, West, and South gateways with signed turnarounds at 2.00 km. |
-| 2.8 | Drive every corridor at cruising and boost speeds. Verify landmark visibility, ordinary stretches between districts, collisions, population, and streaming. |
+| 2.8 | Checked all four highways and four regional back roads, their chunk seams, and gateway arrivals. Added advance warnings for bends. |
 
 Phase 3 begins with travel beyond the four planet gateways.
 
@@ -231,6 +233,24 @@ The map shows each gateway and can plan a drive there from the island.
 The marked approach slows fast outbound vehicles before the turning apron.
 Use the apron to turn back toward the island. The gateway frame marks
 the end of the planet's highway route.
+
+### Phase 2.8 playtest
+
+The browser playtest used scripted steering through the game's normal
+physics. It drove the four highways from the island approaches to the
+gateways, using ordinary throttle up to 53–54 km/h and boost up to
+170 km/h. Approaches settled to about 43 km/h at the gates. The four
+regional back roads were also driven at cruise and with boost up to
+84 km/h. The 500 km/h speed pads were verified separately on their
+straight highway sections.
+
+All four turnarounds, the full-map route planner, all four regional
+activity finishes, and the four discovery interactions were checked.
+The integration script also compares collision and visual geometry
+on shared chunk edges, checks preload ahead of the hovercraft, and
+verifies that old chunks and district populations unload.
+See the [population return-visit notes](open-world/PHASE_2_4_POPULATION.md#return-visits-in-2411)
+for the district checks.
 
 ## Run the game locally
 

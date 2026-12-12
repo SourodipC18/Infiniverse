@@ -29,7 +29,7 @@ export class FrontierGateways
             return () => {}
 
         const { x, z, tx, tz } = gateway
-        const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), gateway.heading)
+        const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-tz, tx))
         const floor = (along, across) => terrain.triangleHeightAt(x + tx * along - tz * across, z + tz * along + tx * across)
         const structure = new THREE.Group()
         structure.name = gateway.name
