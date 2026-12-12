@@ -6,7 +6,7 @@ A browser exploration game, beginning with a 1 × 1 km alien island, a hovercraf
 
 ## Current status
 
-**[Play Twilight Island on Vercel](https://infiniverse-saurodip-chowdhurys-projects.vercel.app).** Vercel sign-in is required. Explore Twilight Island, activate its three beacons, and return to Arrival Dock.
+**[Play INFINIVERSE on Vercel](https://infiniverse-iota.vercel.app/).** Explore the starting planet, launch from any highway gateway, and fly to Cinder Basin. Anyone can play without a Vercel account.
 
 Read the [Phase 1 game design](docs/PHASE_1_GAME_DESIGN.md) for the map layout, controls, ocean wrapping, hazards, respawn rules, architecture, and acceptance checks.
 
@@ -36,9 +36,9 @@ The island survey now includes an offshore storm and an electrical field. A coll
 
 ## Open-world roadmap
 
-Phase 2 expands the starting planet into four connected regions. Run the
-[open-world game](open-world/INFINIVERSE.md) locally to play this release.
-The Vercel link above opens the Twilight Island release.
+Phase 2 expands the starting planet into four connected regions. Phase 3 adds
+orbital travel. Play the open-world release on Vercel or follow the
+[local setup instructions](open-world/INFINIVERSE.md).
 
 | Milestone | Deliverable |
 | --- | --- |
@@ -298,7 +298,7 @@ The minimap is schematic. The heading arrow and distance point to the next unlit
 
 ## Vercel
 
-[Open the playable build](https://infiniverse-saurodip-chowdhurys-projects.vercel.app). Vercel sign-in is required. The production build includes the 500 km/h boost update.
+[Open the public Phase 3 build](https://infiniverse-iota.vercel.app/). Press **M** to select a highway gateway, then **E** on the launch apron to begin orbital travel.
 
 ## Assets
 
