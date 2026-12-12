@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu'
-import { OrbitalFlight, TRANSFER_LENGTH, advanceFlight } from './OrbitalFlight.js'
+import { OrbitalFlight, TRANSFER_LENGTH } from './OrbitalFlight.js'
 import { GATEWAYS } from './FrontierLayout.js'
 
 const ASCENT_SECONDS = 4
@@ -77,6 +77,13 @@ export class SpaceTravel
             const gate = this.eligibleGate()
             if(gate) this.launch(gate)
         }
+        else if(this.mode === 'disabled')
+        {
+            const checkpoint = this.flight.state.distance >= TRANSFER_LENGTH / 2 ? TRANSFER_LENGTH / 2 : 0
+            this.flight.start(checkpoint)
+            this.mode = 'orbit'
+            this.message('Transfer resumed · Shields restored', 'Abort · E')
+        }
         else if(this.mode !== 'descent')
             this.beginDescent()
     }
@@ -141,6 +148,11 @@ export class SpaceTravel
             this.lift = Math.min(1, this.lift + dt / ASCENT_SECONDS)
             if(this.lift === 1) this.enterOrbit()
         }
+        if(this.mode === 'disabled')
+        {
+            this.flight.render(this.game.rendering.renderer, this.game.viewport.ratio, {}, dt)
+            return
+        }
         if(this.mode === 'orbit')
         {
             this.fly(dt)
@@ -163,7 +175,15 @@ export class SpaceTravel
     fly(dt)
     {
         const input = this.controls()
-        advanceFlight(this.flight.state, input, dt)
+        const hit = this.flight.tick(input, dt)
+        if(hit)
+            this.message((hit.meteor ? 'Meteor strike' : 'Asteroid impact') + ' · Shields ' + this.flight.state.shields + '/3', 'Abort · E')
+        if(this.flight.state.shields === 0)
+        {
+            this.mode = 'disabled'
+            this.flight.state.speed = 0
+            this.message('Hull disabled', 'Retry from checkpoint · E')
+        }
         this.flight.render(this.game.rendering.renderer, this.game.viewport.ratio, input, dt)
         const { distance, speed } = this.flight.state
         this.speedometer.textContent = String(Math.round(speed * 3.6))

@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import { advanceFlight, TRANSFER_LENGTH } from '../sources/Game/World/OrbitalFlight.js'
 
+import { debrisField, crossedHazard } from '../sources/Game/World/OrbitalHazards.js'
+
+const field = debrisField()
+for(const h of field)
+{
+    assert.equal(crossedHazard(field, { distance: h.station - 12, x: h.x }, { distance: h.station + 8, x: h.x }), h)
+    assert.equal(crossedHazard(field, { distance: h.station - 12, x: h.x }, { distance: h.station + 8, x: h.x }), null)
+}
+assert.equal(crossedHazard(debrisField(), { distance: 330, x: 20 }, { distance: 360, x: 20 }), null)
+
 for(const boost of [false, true])
 {
     const flight = { distance: 0, speed: 86, x: 0, lateralSpeed: 0 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu'
+import { OrbitalHazards, crossedHazard } from './OrbitalHazards.js'
 import { createHovercraft } from './Hovercraft.js'
 
 export const TRANSFER_LENGTH = 4140
@@ -72,14 +73,31 @@ export class OrbitalFlight
             this.scene.add(mesh)
             return mesh
         })
+        this.hazards = new OrbitalHazards(this.scene)
         this.target = new THREE.Vector3()
     }
 
-    start()
+    start(distance = 0)
     {
-        this.state = { distance: 0, speed: CRUISE, x: 0, lateralSpeed: 0 }
+        this.state = { distance, speed: CRUISE, x: 0, lateralSpeed: 0, shields: 3 }
+        this.hazards.reset(distance)
         this.camera.position.set(0, 4.5, 13)
         this.craft.rotation.set(0, 0, 0)
+    }
+
+    tick(input, dt)
+    {
+        const previous = { distance: this.state.distance, x: this.state.x }
+        advanceFlight(this.state, input, dt)
+        const hit = crossedHazard(this.hazards.field, previous, this.state)
+        if(hit)
+        {
+            this.state.shields--
+            this.state.speed *= .48
+            this.state.lateralSpeed = this.state.x < hit.x ? -17 : 17
+            this.hazards.hit(this.state.x)
+        }
+        return hit
     }
 
     render(renderer, aspect, input, dt)
@@ -101,6 +119,7 @@ export class OrbitalFlight
         this.buoys.forEach((mesh, i) => {
             mesh.position.set(i % 2 ? 39 : -39, -3, 10 - ((Math.floor(i / 2) * 55 - distance) % 440 + 440) % 440)
         })
+        this.hazards.draw(distance, dt, this.craft)
         renderer.render(this.scene, this.camera)
     }
 }
