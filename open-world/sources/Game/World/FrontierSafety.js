@@ -1,4 +1,4 @@
-import { DESTINATIONS, GARDEN_LAYOUT, VILLAGE_SQUARE, stuntPathDistance } from './FrontierLayout.js'
+import { DESTINATIONS, GARDEN_LAYOUT, VILLAGE_SQUARE, gatewaySurfaceDistance, stuntPathDistance } from './FrontierLayout.js'
 
 // Areas where people stop to watch. These sit outside the competition lanes.
 const SPECTATOR_AREAS = {
@@ -101,6 +101,6 @@ export class FrontierSafety
 
     blocksMeteor(x, z)
     {
-        return this.blocksLane(x, z, 5) || PUBLIC_AREAS.some(area => boxDistance(area, x, z) < 6)
+        return gatewaySurfaceDistance(x, z) < 7 || this.blocksLane(x, z, 5) || PUBLIC_AREAS.some(area => boxDistance(area, x, z) < 6)
     }
 }

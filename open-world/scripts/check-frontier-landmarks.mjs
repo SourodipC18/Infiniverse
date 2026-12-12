@@ -4,8 +4,9 @@ import assert from 'node:assert/strict'
 import * as THREE from 'three/webgpu'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { SERVICE_ROUTES, serviceCurve } from '../sources/Game/World/FrontierTraffic.js'
-import { DESTINATIONS, DRIVING_ROUTES, GARDEN_LAYOUT, HARBOR_CROSSINGS, HIGHWAYS, QUARRY_LAYOUT, RIDGE_LAYOUT, ROADSIDE_FRONTAGES, SIDE_ROADS, SOUTH_FIELD_LAYOUT, SPEED_PADS, STUNT_COURSES, activityPathDistance, gardenBedDistance, nearestRoad, pointAlongRoad, southFieldBedDistance, stuntPoint } from '../sources/Game/World/FrontierLayout.js'
+import { DESTINATIONS, DRIVING_ROUTES, GARDEN_LAYOUT, GATEWAYS, HARBOR_CROSSINGS, HIGHWAYS, QUARRY_LAYOUT, RIDGE_LAYOUT, ROADSIDE_FRONTAGES, SIDE_ROADS, SOUTH_FIELD_LAYOUT, SPEED_PADS, STUNT_COURSES, activityPathDistance, gardenBedDistance, gatewayAt, gatewaySurfaceDistance, nearestRoad, pointAlongRoad, southFieldBedDistance, stuntPoint } from '../sources/Game/World/FrontierLayout.js'
 import { SpeedPads, crossesSpeedPad } from '../sources/Game/World/SpeedPads.js'
+import { FrontierGateways, gatewaySpeedLimit } from '../sources/Game/World/FrontierGateways.js'
 globalThis.ProgressEvent = class { constructor(type, fields) { Object.assign(this, { type }, fields) } }
 const root = new URL('../', import.meta.url)
 async function loadGeometry(path) {
@@ -74,6 +75,8 @@ game.world.fences.colliders=[{
 const sites=new FrontierSites(game,frontier)
 const scenery = Object.assign(Object.create(Frontier.prototype), { game, sites })
 scenery.speedPads = new SpeedPads(game, sites.activities)
+scenery.gateways = new FrontierGateways(game, sites.activities)
+globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect(){}, fillText(){} }) }) }
 game.player = { position: new THREE.Vector3() }
 game.world.explosiveCrates = { playExplosionSound() {} }
 let blasts = 0
@@ -375,6 +378,12 @@ for(const definition of DESTINATIONS) {
   assert.ok(safety.blocksLane(site.gates[0].position.x, site.gates[0].position.z))
   for(const gate of site.gates) {
    const position = gate.position.clone().add(new THREE.Vector3(0, 1.1, 0))
+   for(const solid of site.solids.filter(solid => solid.shape === 'cuboid' && solid.category === 'object')) {
+    const offset = new THREE.Vector3(position.x - definition.x - solid.position.x, 0, position.z - definition.z - solid.position.z)
+    if(solid.quaternion) offset.applyQuaternion(solid.quaternion.clone().invert())
+    assert.ok(Math.hypot(Math.max(0, Math.abs(offset.x) - solid.parameters[0]),
+      Math.max(0, Math.abs(offset.z) - solid.parameters[2])) > 1, `${id} gate [${position.x}, ${position.z}] needs a clear lane`)
+   }
    activities.previous.copy(position)
    if(gate.stop) {
     game.physicalVehicle.xzSpeed = 5
@@ -838,3 +847,40 @@ for(const pad of SPEED_PADS) {
  assert.equal(scenery.speedPads.loaded.size, 0)
 }
 console.log('PASS: both dirt courses, aerial gates, two-stage physical barriers, retry and respawn, and both directional 500 km/h pads')
+
+for(const gateway of GATEWAYS) {
+ const { x, z, tx, tz, id, road, distance } = gateway
+ assert.equal(distance, 2000)
+ assert.equal(DRIVING_ROUTES[id].legs[0].to, distance)
+ assert.equal(gatewayAt(x, z), gateway)
+ for(let along = -29; along <= 5; along += 2)
+  for(const across of [-9, -5, 0, 5, 9]) {
+   const px = x + tx * along - tz * across, pz = z + tz * along + tx * across
+   assert.ok(gatewaySurfaceDistance(px, pz) < 0, 'The apron must include both turning bays')
+   assert.ok(terrain.triangleHeightAt(px, pz) > 0.1)
+  }
+ move(x, z)
+ const loaded = scenery.gateways.loaded.get(id)
+ assert.ok(loaded && bodies.has(loaded.physical))
+ const gate = loaded.physical.colliders
+ assert.equal(gate.length, 5, 'The central opening has only side pillars and the far rail')
+ assert.ok(gate.slice(0, 4).every(solid => Math.abs(solid.position.z * tx - solid.position.x * tz) > 8))
+ const { x: px, z: pz, tx: dx, tz: dz } = pointAlongRoad(road, 1950)
+ let input = { x: dx * 139, y: 1, z: dz * 139 }
+ const body = { isEnabled: () => true, translation: () => ({ x: px, z: pz }), linvel: () => input,
+  setLinvel: value => { input = value } }
+ scenery.gateways.limitApproach(body)
+ assert.ok(Math.abs(Math.hypot(input.x, input.z) - gatewaySpeedLimit(1950)) < 0.001)
+ assert.equal(input.y, 1)
+ input = { x: -dx * 139, y: 1, z: -dz * 139 }
+ scenery.gateways.limitApproach(body)
+ assert.ok(Math.abs(Math.hypot(input.x, input.z) - 139) < 0.001, 'Inbound craft can accelerate away')
+ move(9000, 9000)
+ assert.equal(scenery.gateways.loaded.size, 0)
+ assert.ok(!bodies.has(loaded.physical), 'Gateway collision is removed on unload')
+ move(x, z)
+ assert.equal(scenery.gateways.loaded.size, 1)
+ assert.notEqual(scenery.gateways.loaded.get(id), loaded)
+ move(9000, 9000)
+}
+console.log('PASS: four 2 km gates, drive-in clearance, turnout grading, directional braking and streamed cleanup')

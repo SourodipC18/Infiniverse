@@ -299,9 +299,11 @@ export class Physics
         this.world.timestep = delta
         const vehicle = this.game.physicalVehicle
         const body = vehicle.chassis.physical.body
-        const speedPads = this.game.world?.floor?.streamedTerrain?.frontier.speedPads
+        const frontier = this.game.world?.floor?.streamedTerrain?.frontier
+        const speedPads = frontier?.speedPads
         const padStart = speedPads?.loaded.size ? body.translation() : null
         vehicle.updatePrePhysics(delta)
+        frontier?.gateways.limitApproach(body)
         this.chassisImpactVelocity.copy(body.linvel())
         this.world.step(this.eventQueue)
         if(padStart)

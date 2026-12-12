@@ -2,10 +2,11 @@ import * as THREE from 'three/webgpu'
 import { color, mix, normalWorld, texture, uv } from 'three/tsl'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'
-import { DESTINATIONS, QUARRY_LAYOUT, ROADSIDE_PULLOUTS, STUNT_COURSES, WEST_QUARRY, HIGHWAY_HALF_WIDTH, destinationAt, frontageAccessDistance, quarryCutDistance, quarryStoppingDistance, ridgeForestClearance, routeDistance, stuntPathDistance } from './FrontierLayout.js'
+import { DESTINATIONS, QUARRY_LAYOUT, ROADSIDE_PULLOUTS, STUNT_COURSES, WEST_QUARRY, HIGHWAY_HALF_WIDTH, destinationAt, frontageAccessDistance, gatewaySurfaceDistance, quarryCutDistance, quarryStoppingDistance, ridgeForestClearance, routeDistance, stuntPathDistance } from './FrontierLayout.js'
 import { FrontierSites } from './FrontierSites.js'
 import { RoadFurniture } from './RoadFurniture.js'
 import { SpeedPads } from './SpeedPads.js'
+import { FrontierGateways } from './FrontierGateways.js'
 import { populateRoadside } from './RoadsideScenery.js'
 import { setSceneryInstance } from './BreakableScenery.js'
 import { FOREST_HABITAT } from './FrontierWildlife.js'
@@ -51,6 +52,7 @@ export class Frontier
         this.sites = new FrontierSites(game, this)
         this.roads = new RoadFurniture()
         this.speedPads = new SpeedPads(game, this.sites.activities)
+        this.gateways = new FrontierGateways(game, this.sites.activities)
     }
 
     placeProp(group, name, x, y, z, angle = 0)
@@ -183,7 +185,7 @@ export class Frontier
         const species = this.vegetation[theme]
         const ridgeWoodland = north && xCenter >= 55 && xCenter < 255 && zCenter < -300 && zCenter > -665
         const keepClear = (x, z, margin) => {
-            if(frontageAccessDistance(x, z) < 1.8 || stuntPathDistance(x, z) < 4)
+            if(frontageAccessDistance(x, z) < 1.8 || stuntPathDistance(x, z) < 4 || gatewaySurfaceDistance(x, z) < 4)
                 return true
             if(Math.hypot(x - FOREST_HABITAT.x, z - FOREST_HABITAT.z) < 9)
                 return true
@@ -281,8 +283,9 @@ export class Frontier
         const ownedByChunk = (x, z) => Math.floor(x / size) === chunkX && Math.floor(z / size) === chunkZ
         const disposeRoadFurniture = this.roads.populate(group, terrain, ownedByChunk)
         const disposeSpeedPads = this.speedPads.populate(group, terrain, ownedByChunk)
+        const disposeGateway = this.gateways.populate(group, terrain, ownedByChunk)
         const roadside = populateRoadside(this, terrain, group, ownedByChunk)
-        const chunk = { group, hazards, disposeRoadFurniture, disposeSpeedPads, roadside, physical: null }
+        const chunk = { group, hazards, disposeRoadFurniture, disposeSpeedPads, disposeGateway, roadside, physical: null }
         if(ownedByChunk(FOREST_HABITAT.x, FOREST_HABITAT.z))
         {
             const habitat = { definition: FOREST_HABITAT, group, terrain, batches: new Map() }
@@ -312,7 +315,8 @@ export class Frontier
         const x = (chunkX + 0.28 + terrainRandom(chunkX, chunkZ, 31) * 0.44) * size
         const z = (chunkZ + 0.28 + terrainRandom(chunkX, chunkZ, 83) * 0.44) * size
         const y = terrain.triangleHeightAt(x, z)
-        if(Math.max(Math.abs(x), Math.abs(z)) < terrain.halfHub + 48 || roadDistance(x, z) < 11 || destinationAt(x, z, 13))
+        if(Math.max(Math.abs(x), Math.abs(z)) < terrain.halfHub + 48 || roadDistance(x, z) < 11 || destinationAt(x, z, 13)
+            || gatewaySurfaceDistance(x, z) < 17)
             return chunk
 
         const pattern = ((chunkX + chunkZ * 2) % 3 + 3) % 3

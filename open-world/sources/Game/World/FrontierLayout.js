@@ -159,6 +159,39 @@ const coords = (road, distance) => {
     const { x, z } = pointAlongRoad(road, distance)
     return [x, z]
 }
+export const GATEWAYS = HIGHWAYS.map((road, index) => {
+    const direction = ['East', 'North', 'West', 'South'][index]
+    const { x, z, tx, tz } = pointAlongRoad(road, HIGHWAY_LENGTH)
+    const spawn = pointAlongRoad(road, HIGHWAY_LENGTH - 24)
+    return {
+        id: `gateway-${road.id}`, name: `${direction} Gateway`, road, x, z, tx, tz,
+        start: [spawn.x - x - spawn.tz * 2.5, spawn.z - z + spawn.tx * 2.5],
+        heading: Math.atan2(-spawn.tz, spawn.tx), distance: HIGHWAY_LENGTH
+    }
+})
+
+export function gatewaySurfaceDistance(x, z)
+{
+    for(const gateway of GATEWAYS)
+    {
+        const dx = x - gateway.x
+        const dz = z - gateway.z
+        if(Math.abs(dx) > 54 || Math.abs(dz) > 54)
+            continue
+        const along = dx * gateway.tx + dz * gateway.tz
+        const across = dz * gateway.tx - dx * gateway.tz
+        return Math.hypot(Math.max(0, Math.abs(along + 12) - 19), Math.max(0, Math.abs(across) - 10)) - 5
+    }
+    return Infinity
+}
+
+export function gatewayAt(x, z)
+{
+    return gatewaySurfaceDistance(x, z) <= 1
+        ? GATEWAYS.find(gateway => Math.hypot(x - gateway.x, z - gateway.z) < 54)
+        : undefined
+}
+
 export const SPEED_PAD_LENGTH = 7
 export const SPEED_PAD_HALF_WIDTH = 1.8
 export const SPEED_PAD_KMH = 500
@@ -441,14 +474,22 @@ export const ROAD_SIGNS = [
     ...SPEED_PADS.map(({ road, station }) => ({
         road, station: station - 30, side: 1, label: '500 KM/H SPEED PAD', detail: 'BLUE CHEVRONS IN OUTBOUND LANE'
     })),
-    ...HIGHWAYS.flatMap(road => [145, 500, 1000, 1500, 1950].filter(station => road !== east || station !== 145).map(station => ({
+    ...GATEWAYS.flatMap(gateway => [1760, 1940].map(station => ({
+        road: gateway.road, station, side: 1, label: gateway.name.toUpperCase(),
+        detail: station === 1760 ? 'BRAKING ZONE AHEAD' : 'TURNAROUND AT 2.00 KM'
+    }))),
+    ...HIGHWAYS.flatMap(road => [145, 500, 1000, 1500].filter(station => road !== east || station !== 145).map(station => ({
         road, station, side: 1, label: road.name.toUpperCase(),
-        detail: station === 1950 ? 'ROUTE END AHEAD' : `${((HIGHWAY_LENGTH - station) / 1000).toFixed(2)} KM TO ROUTE END`
+        detail: `${((HIGHWAY_LENGTH - station) / 1000).toFixed(2)} KM TO GATEWAY`
     })))
 ].map(sign => ({ ...sign, point: pointAlongRoad(sign.road, sign.station) }))
 
 const routeLeg = (road, from, to = road.length) => ({ road, from, to })
 export const DRIVING_ROUTES = {
+    ...Object.fromEntries(GATEWAYS.map(gateway => [gateway.id, {
+        approach: `${gateway.road.name} · Turnaround at 2.00 km`,
+        legs: [routeLeg(gateway.road, 0, gateway.distance)]
+    }])),
     harbor: {
         approach: 'East Coast Highway · Quays at 0.17 km',
         legs: [routeLeg(east, 0, 169)]

@@ -1,6 +1,6 @@
 import { clamp } from 'three/src/math/MathUtils.js'
 import { Game } from './Game.js'
-import { DESTINATIONS, DRIVING_ROUTES } from './World/FrontierLayout.js'
+import { DESTINATIONS, DRIVING_ROUTES, GATEWAYS, nearestRoad } from './World/FrontierLayout.js'
 import { HighwayMap } from './World/HighwayMap.js'
 import { MiniMap } from './World/MiniMap.js'
 
@@ -115,11 +115,11 @@ export class Map
     setDestinations()
     {
         const list = this.element.querySelector('.js-destination-list')
-        for(const definition of DESTINATIONS)
+        for(const definition of [...DESTINATIONS, ...GATEWAYS])
         {
             const button = document.createElement('button')
             button.type = 'button'
-            button.textContent = definition.name
+            button.textContent = definition.road ? `${definition.name} · 2.00 km` : definition.name
             button.dataset.destination = definition.id
             button.addEventListener('click', () =>
             {
@@ -244,8 +244,12 @@ export class Map
         {
             const route = this.driveDestination && DRIVING_ROUTES[this.driveDestination.id]
             const roadStatus = this.highwayMap.update(x, z, this.game.physicalVehicle.forward, route)
+            const { driveDestination: destination } = this
+            const highway = destination?.road && nearestRoad(x, z, true)
+            const remaining = highway?.road === destination?.road && highway?.distance < 18
+                ? ` · ${((destination.distance - highway.station) / 1000).toFixed(2)} km to go` : ''
             this.player.outsideStatus.textContent = this.pickingRoute ? 'Select a destination to show the route from the island.'
-                : route ? this.driveDestination.name + ' · ' + route.approach : roadStatus
+                : route ? destination.name + ' · ' + route.approach + remaining : roadStatus
             this.player.element.hidden = true
             return
         }

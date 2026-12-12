@@ -1,4 +1,4 @@
-import { DESTINATIONS, HIGHWAYS, HIGHWAY_LENGTH, RIDGE_LAYOUT, ROADSIDE_FRONTAGES, SIDE_ROADS, SOUTH_FIELDS, SOUTH_FIELD_LAYOUT, SPEED_PADS, SPEED_PAD_KMH, WEST_QUARRY, nearestRoad, pointAlongRoad } from './FrontierLayout.js'
+import { DESTINATIONS, GATEWAYS, HIGHWAYS, RIDGE_LAYOUT, ROADSIDE_FRONTAGES, SIDE_ROADS, SOUTH_FIELDS, SOUTH_FIELD_LAYOUT, SPEED_PADS, SPEED_PAD_KMH, WEST_QUARRY, gatewayAt, nearestRoad, pointAlongRoad } from './FrontierLayout.js'
 
 const MAP_SIZE = 640
 const SCALE = 0.105
@@ -81,6 +81,27 @@ export function drawSpeedPadMarkers(context, originX, originZ, scale, label = fa
     context.restore()
 }
 
+export function drawGatewayMarkers(context, originX, originZ, scale, labels = false)
+{
+    context.save()
+    context.font = '800 13px sans-serif'
+    context.textAlign = 'center'
+    context.lineWidth = 2.2
+    for(const gateway of GATEWAYS)
+    {
+        const x = originX + gateway.x * scale
+        const z = originZ + gateway.z * scale
+        context.strokeStyle = context.fillStyle = gateway.road.color
+        context.strokeRect(x - 5, z - 5, 10, 10)
+        if(labels)
+        {
+            const labelX = originX + (x - originX) * 0.94
+            context.fillText(`${gateway.name} · 2.00 km`, labelX, z + (gateway.road.id === 'north' ? 23 : -14))
+        }
+    }
+    context.restore()
+}
+
 export class HighwayMap
 {
     constructor(container)
@@ -89,7 +110,7 @@ export class HighwayMap
         this.canvas.className = 'highway-map'
         this.canvas.width = this.canvas.height = MAP_SIZE
         this.canvas.setAttribute('role', 'img')
-        this.canvas.setAttribute('aria-label', 'Four highways link the island hub to signed destinations. West Quarry and South Field highways have outbound 500 km/h speed pads.')
+        this.canvas.setAttribute('aria-label', 'East, North, West and South gateways are 2.00 km from the island hub along their highways. West Quarry and South Field have outbound 500 km/h speed pads.')
         this.context = this.canvas.getContext('2d')
         container.prepend(this.canvas)
 
@@ -162,24 +183,7 @@ export class HighwayMap
             context.strokeRect(sideX - 3, sideZ - 3, 6, 6)
         }
 
-        context.textAlign = 'center'
-        context.font = '800 16px sans-serif'
-        for(const road of HIGHWAYS)
-        {
-            const end = pointAlongRoad(road, HIGHWAY_LENGTH)
-            const x = CENTER + end.x * SCALE
-            const z = CENTER + end.z * SCALE
-            const labelX = CENTER + (x - CENTER) * 0.85
-            context.fillStyle = road.color
-            context.beginPath()
-            context.arc(x, z, 5, 0, Math.PI * 2)
-            context.fill()
-            const labelZ = road.id === 'north' ? z + 20 : z - 14
-            context.fillText(road.name, labelX, labelZ)
-            context.font = '600 13px sans-serif'
-            context.fillText('2 km', labelX, road.id === 'north' ? labelZ + 16 : z + 23)
-            context.font = '800 16px sans-serif'
-        }
+        drawGatewayMarkers(context, CENTER, CENTER, SCALE, true)
     }
 
     update(x, z, forward, plannedRoute)
@@ -216,6 +220,9 @@ export class HighwayMap
         const bound = value => Math.max(12, Math.min(MAP_SIZE - 12, value))
         drawPlayerMarker(context, bound(CENTER + x * SCALE), bound(CENTER + z * SCALE), forward)
 
+        const gateway = gatewayAt(x, z)
+        if(gateway)
+            return `${gateway.name} · 2.00 km · Turnaround`
         const route = nearestRoad(x, z, true)
         if(route && route.distance < 18)
         {

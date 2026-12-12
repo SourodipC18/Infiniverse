@@ -46,7 +46,7 @@ The next release expands the starting planet into four connected regions. The mi
 | 2.4 | Give people and wildlife visible routines and reactions around the world. |
 | 2.5 | Meadow Dirt Circuit and Ridge Drop add timed terrain jumps. Meadow has breakable barricades. Outbound pads on West Quarry and South Field highways launch at 500 km/h. |
 | 2.6 | Four repeatable regional activities and four roadside discoveries. |
-| 2.7 | Place a signed gateway and a safe turnaround at the end of each highway. Show all four gateways and their distances on the map. |
+| 2.7 | East, North, West, and South gateways with signed turnarounds at 2.00 km. |
 | 2.8 | Drive every corridor at cruising and boost speeds. Verify landmark visibility, ordinary stretches between districts, collisions, population, and streaming. |
 
 Phase 3 begins with travel beyond the four planet gateways.
@@ -223,6 +223,14 @@ The course fixtures, collisions, and debris unload with the district.
 Use the interact control at the starting board or the discovery marker.
 Timed runs show the next gate, keep a session best, and can be retried.
 The browser remembers which roadside discoveries you have found.
+
+### Phase 2.7 highway gateways
+
+Follow any of the four highways to its signed gateway at **2.00 km**.
+The map shows each gateway and can plan a drive there from the island.
+The marked approach slows fast outbound vehicles before the turning apron.
+Use the apron to turn back toward the island. The gateway frame marks
+the end of the planet's highway route.
 
 ## Run the game locally
 

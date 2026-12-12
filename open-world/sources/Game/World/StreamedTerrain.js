@@ -3,7 +3,7 @@ import { positionWorld } from 'three/tsl'
 import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'
 
 import { Frontier, roadDistance, terrainRandom } from './Frontier.js'
-import { districtPathDistance, DESTINATIONS, QUARRY_LAYOUT, RIDGE_LAYOUT, ROADSIDE_PULLOUTS, SOUTH_FIELDS, SOUTH_FIELD_LAYOUT, WEST_QUARRY, HIGHWAY_HALF_WIDTH, STUNT_COURSES, destinationAt, frontageAccessDistance, gardenBedDistance, highwayWidthAt, nearestRoad, quarryCutDistance, quarryRoadHeight, routeDistance, southFieldBedDistance, stuntHeight, stuntPathDistance, villageRoadBlend } from './FrontierLayout.js'
+import { districtPathDistance, DESTINATIONS, QUARRY_LAYOUT, RIDGE_LAYOUT, ROADSIDE_PULLOUTS, SOUTH_FIELDS, SOUTH_FIELD_LAYOUT, WEST_QUARRY, HIGHWAY_HALF_WIDTH, STUNT_COURSES, destinationAt, frontageAccessDistance, gardenBedDistance, gatewaySurfaceDistance, highwayWidthAt, nearestRoad, quarryCutDistance, quarryRoadHeight, routeDistance, southFieldBedDistance, stuntHeight, stuntPathDistance, villageRoadBlend } from './FrontierLayout.js'
 import { SURFACE_GRID_SIZE, SURFACE_CELL_SIZE, SURFACE_MIN_HEIGHT, SURFACE_HEIGHT_RANGE } from '../Terrain.js'
 import { wildlifeGrassFactor } from './FrontierWildlife.js'
 
@@ -158,6 +158,9 @@ export class StreamedTerrain
             }
         }
         graded = stuntHeight(x, z, graded)
+        const gatewayDistance = gatewaySurfaceDistance(x, z)
+        if(gatewayDistance < 8)
+            graded = THREE.MathUtils.lerp(roadGrade, graded, smooth(gatewayDistance / 8))
         if(outsideDistance >= SHORE_WIDTH)
             return graded
 
@@ -206,7 +209,8 @@ export class StreamedTerrain
                         const site = destinationAt(worldX, worldZ, 3)
                         const districtPath = site ? districtPathDistance(site, worldX, worldZ) : Infinity
                         const stuntPath = stuntPathDistance(worldX, worldZ)
-                        let path = Math.min(roadDistance(worldX, worldZ), districtPath, frontageAccessDistance(worldX, worldZ), stuntPath)
+                        const gatewayDistance = gatewaySurfaceDistance(worldX, worldZ)
+                        let path = Math.min(roadDistance(worldX, worldZ), districtPath, frontageAccessDistance(worldX, worldZ), stuntPath, gatewayDistance)
                         for(const pullout of ROADSIDE_PULLOUTS)
                             path = Math.min(path, Math.max(0, Math.hypot(worldX - pullout.x, worldZ - pullout.z) - 3.2))
                         const highwayDistance = nearestRoad(worldX, worldZ, true)?.distance ?? Infinity
@@ -227,7 +231,8 @@ export class StreamedTerrain
                         const stoneCourts = gravelLanes ? 0.54 * (1 - smooth((districtPath - 1.9 - edge) / 2.15)) : 0
                         const dirtCourse = 0.4 * (1 - smooth((stuntPath - edge) / 2))
                         const local = Math.max(verge * 0.27, sidePath * (site && !gravelLanes ? 0.54 : 0.31), stoneCourts, dirtCourse)
-                        const paved = THREE.MathUtils.lerp(local, THREE.MathUtils.lerp(0.96, 0.54, village), carriageway)
+                        const apron = 0.88 * (1 - smooth((gatewayDistance - edge) / 2))
+                        const paved = Math.max(apron, THREE.MathUtils.lerp(local, THREE.MathUtils.lerp(0.96, 0.54, village), carriageway))
                         samples[offset] = Math.round(255 * dry * paved)
                         const cropDistance = site?.id === 'fields' ? southFieldBedDistance(worldX, worldZ)
                             : site?.id === 'grove' ? gardenBedDistance(worldX, worldZ) : Infinity
@@ -321,6 +326,7 @@ export class StreamedTerrain
             this.frontier.removeBreakables(chunk.frontier.group)
             chunk.frontier.disposeRoadFurniture()
             chunk.frontier.disposeSpeedPads()
+            chunk.frontier.disposeGateway()
             chunk.frontier.group.removeFromParent()
             for(const mesh of chunk.frontier.group.children)
             {

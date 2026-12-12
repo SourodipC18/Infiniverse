@@ -1,5 +1,5 @@
-import { DESTINATIONS, destinationAt, nearestRoad } from './FrontierLayout.js'
-import { drawPlayerMarker, drawRoadNetwork, drawSpeedPadMarkers } from './HighwayMap.js'
+import { DESTINATIONS, destinationAt, gatewayAt, nearestRoad } from './FrontierLayout.js'
+import { drawGatewayMarkers, drawPlayerMarker, drawRoadNetwork, drawSpeedPadMarkers } from './HighwayMap.js'
 
 const SIZE = 352
 const CENTER = SIZE / 2
@@ -56,6 +56,7 @@ export class MiniMap
         context.fillRect(originX - hub / 2, originZ - hub / 2, hub, hub)
         drawRoadNetwork(context, originX, originZ, scale, 1.6)
         drawSpeedPadMarkers(context, originX, originZ, scale)
+        drawGatewayMarkers(context, originX, originZ, scale)
 
         context.fillStyle = '#ffe2a2'
         for(const { x, z } of DESTINATIONS)
@@ -112,10 +113,11 @@ export class MiniMap
     {
         const inside = Math.max(Math.abs(x), Math.abs(z)) <= this.game.terrain.size / 2
         const nearby = nearestRoad(x, z)
-        const site = destinationAt(x, z)
+        const gateway = gatewayAt(x, z)
+        const site = gateway ?? destinationAt(x, z)
         const road = nearby?.distance < 15 ? nearby.road : null
         const place = inside ? 'Island hub' : site?.name ?? (road?.name || 'Open terrain')
-        const distance = !inside && road?.highway ? `${km(nearby.station)} along highway`
+        const distance = gateway ? '2.00 km · Turnaround' : !inside && road?.highway ? `${km(nearby.station)} along highway`
             : inside ? '' : `${km(Math.hypot(x, z))} from island`
         if(this.place.textContent !== place)
             this.place.textContent = place
