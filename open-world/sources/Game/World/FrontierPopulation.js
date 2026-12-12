@@ -5,9 +5,8 @@ import { ResidentModels, createResident } from './FrontierResidents.js'
 import { WILDLIFE_HABITATS } from './FrontierWildlife.js'
 import { updateReaction, vehicleApproach } from './FrontierAvoidance.js'
 
-const SPAWN_DISTANCE = 52
-const RETIRE_DISTANCE = 64
-const MAX_ACTIVE_CHARACTERS = 24
+const DESKTOP = { spawn: 52, retire: 66, budget: 24, offscreenInterval: 0.125 }
+const TOUCH = { spawn: 44, retire: 60, budget: 20, offscreenInterval: 0.18 }
 
 const WILDLIFE = {
     cat: { scale: 0.65, lift: 0, pace: 0.72, hop: 0.035 },
@@ -16,9 +15,10 @@ const WILDLIFE = {
 
 export class FrontierPopulation
 {
-    constructor(assets, residentMaterial)
+    constructor(assets, residentMaterial, game)
     {
         this.assets = assets
+        this.game = game
         this.residentModels = new ResidentModels(residentMaterial)
         this.districts = new Map()
         this.impacts = []
@@ -36,7 +36,8 @@ export class FrontierPopulation
             ...group,
             site,
             members: [],
-            age: 0
+            age: 0,
+            pending: 0
         }))
         if(groups.length)
             this.districts.set(id, { site, groups })
@@ -58,6 +59,8 @@ export class FrontierPopulation
     {
         const { site, kind, homes, routines, forage } = group
         group.age = 0
+        group.pending = 0
+        group.shadows = null
         group.members = routines
             ? routines.map((routine, index) => createResident(this.residentModels, routine, site.terrain, index))
             : homes.map(([x, z], index) =>
@@ -113,68 +116,121 @@ export class FrontierPopulation
         }
     }
 
+    setShadows(group, detail, touch)
+    {
+        const mode = detail ? (touch ? 'body' : 'all') : 'none'
+        if(!group.routines || group.shadows === mode)
+            return
+        group.shadows = mode
+        for(const { model } of group.members)
+        {
+            model.traverse(part =>
+            {
+                if(part.isMesh)
+                    part.castShadow = mode === 'all' || (mode === 'body' && part.name === 'body')
+            })
+        }
+    }
+
     update(position, delta, velocity, activeSite)
     {
+        const touch = this.game.quality?.level === 1
+        const profile = touch ? TOUCH : DESKTOP
+        const view = this.game.view?.optimalArea
+        const camera = view?.position ?? position
+        const radius = view?.radius ?? 20
+        const speed = velocity ? Math.hypot(velocity.x, velocity.z) : 0
+        const leadTime = speed > 1 ? Math.min(0.35, 44 / speed) : 0
+        const leadX = (velocity?.x ?? 0) * leadTime
+        const leadZ = (velocity?.z ?? 0) * leadTime
+        const leadLengthSquared = leadX * leadX + leadZ * leadZ
         const candidates = []
         for(const { groups } of this.districts.values())
         {
             for(const group of groups)
             {
-                const distance = Math.min(...group.homes.map(([x, z]) => Math.hypot(x - position.x, z - position.z)))
-                const limit = group.members.length ? RETIRE_DISTANCE : SPAWN_DISTANCE
-                if(distance > limit)
+                let playerDistanceSquared = Infinity
+                let cameraDistanceSquared = Infinity
+                let pathDistanceSquared = Infinity
+                for(const [x, z] of group.homes)
                 {
-                    if(group.members.length)
-                        this.despawn(group)
+                    const dx = x - position.x
+                    const dz = z - position.z
+                    playerDistanceSquared = Math.min(playerDistanceSquared, dx * dx + dz * dz)
+                    cameraDistanceSquared = Math.min(cameraDistanceSquared, (x - camera.x) ** 2 + (z - camera.z) ** 2)
+                    const t = leadLengthSquared ? THREE.MathUtils.clamp((dx * leadX + dz * leadZ) / leadLengthSquared, 0, 1) : 0
+                    pathDistanceSquared = Math.min(pathDistanceSquared, (dx - t * leadX) ** 2 + (dz - t * leadZ) ** 2)
                 }
-                else
-                    candidates.push({ group, distance })
+                const active = group.members.length > 0
+                const inView = cameraDistanceSquared <= (radius + (active ? 9 : 5)) ** 2
+                const distance = Math.sqrt(pathDistanceSquared)
+                if(!inView && distance > (active ? profile.retire : profile.spawn))
+                {
+                    if(active)
+                        this.despawn(group)
+                    continue
+                }
+
+                const detail = cameraDistanceSquared <= (radius + 12) ** 2 || playerDistanceSquared < 30 ** 2
+                // Keep groups already in the camera area ahead of groups
+                // preloaded along the drive. The extra margin is hysteresis.
+                const priority = inView ? Math.sqrt(cameraDistanceSquared) - radius - (active ? 100 : 80) : distance
+                candidates.push({ group, detail, priority })
             }
         }
 
-        // Keep groups intact under load and fill the budget starting nearest the player.
-        candidates.sort((a, b) => a.distance - b.distance)
-        let remaining = MAX_ACTIVE_CHARACTERS
+        candidates.sort((a, b) => a.priority - b.priority)
+        let remaining = profile.budget
         const selected = []
-        for(const { group } of candidates)
+        for(const candidate of candidates)
         {
+            const { group } = candidate
             if(group.homes.length <= remaining)
             {
                 remaining -= group.homes.length
-                selected.push(group)
+                selected.push(candidate)
             }
             else if(group.members.length)
                 this.despawn(group)
         }
         const approach = vehicleApproach(position, velocity)
         const step = Math.min(delta, 0.05)
-        for(const group of selected)
+        for(const { group, detail } of selected)
         {
+            const fullRate = detail || (activeSite === group.site) ||
+                this.impacts.some(impact => group.homes.some(([x, z]) => Math.hypot(impact.x - x, impact.z - z) < 17))
             if(!group.members.length)
             {
                 this.spawn(group)
+                this.setShadows(group, detail, touch)
                 continue
             }
-            group.age += step
+            this.setShadows(group, detail, touch)
+            group.pending += step
+            if(!fullRate && group.pending < profile.offscreenInterval)
+                continue
+            const ageStep = group.pending
+            group.pending = 0
+            group.age += ageStep
             if(group.routines)
             {
                 for(const member of group.members)
                 {
-                    if(!updateReaction(member, group.site, approach, this.impacts, step))
+                    if(!updateReaction(member, group.site, approach, this.impacts, ageStep))
                     {
                         const { x, z } = member.model.position
                         if(activeSite === group.site && group.site.safety?.spectatorArea(group.site, x, z))
                         {
-                            member.watch(position, step)
+                            member.watch(position, ageStep)
                             continue
                         }
-                        member.routineAge += step
-                        member.update(member.routineAge, step)
+                        member.routineAge += ageStep
+                        member.update(member.routineAge, ageStep)
                     }
                 }
             }
             else
-                this.moveWildlife(group, approach, step)
+                this.moveWildlife(group, approach, ageStep)
         }
         this.impacts.length = 0
     }

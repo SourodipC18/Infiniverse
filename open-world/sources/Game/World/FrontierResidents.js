@@ -161,7 +161,8 @@ export function createResident(models, { role, variant, pace, stops }, terrain, 
         const progress = walking ? (time - depart) / (end - depart) : 0
         const worldX = x + dx * progress
         const worldZ = z + dz * progress
-        model.position.set(worldX, terrain.triangleHeightAt(worldX, worldZ), worldZ)
+        if(age === 0 || model.position.x !== worldX || model.position.z !== worldZ)
+            model.position.set(worldX, terrain.triangleHeightAt(worldX, worldZ), worldZ)
         const glance = !walking && action === 'look' ? Math.sin((time - start) * 0.9) * 0.28 : 0
         const turn = (walking ? heading : facing + glance) - model.rotation.y
         model.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 9))

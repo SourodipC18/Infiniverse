@@ -84,7 +84,7 @@ export class FrontierSites
             wrapper.userData.size = bounds.getSize(new THREE.Vector3()).toArray()
             this.assets[key] = wrapper
         }
-        this.population = new FrontierPopulation(this.assets, new MeshDefaultMaterial({ colorNode: attribute('color', 'vec3') }))
+        this.population = new FrontierPopulation(this.assets, new MeshDefaultMaterial({ colorNode: attribute('color', 'vec3') }), game)
         this.safety = new FrontierSafety(this.loadedSites)
         this.traffic = new FrontierTraffic(game, this.safety)
     }

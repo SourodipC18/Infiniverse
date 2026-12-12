@@ -342,7 +342,7 @@ for(const definition of DESTINATIONS) {
   activities.update(site.start.clone().setX(definition.x + definition.radius + 22))
   assert.equal(activities.active, null)
   assert.equal(activities.resultSite, site)
-  population.update(site.start, 0.05)
+  for(let i = 0; i < 4; i++) population.update(site.start, 0.05)
   assert.ok(crowd.every((member, i) => member.routineAge > ages[i]), 'Spectators should resume after abandonment')
   activities.start(activities.resultSite)
   for(const gate of site.gates) {
@@ -550,6 +550,35 @@ for(const [id, x, z, lift] of [
  assert.deepEqual(returning.map(({ model }) => model.position.toArray()), initial)
 }
 console.log('PASS: forest, overlook, and harbor groups stay within their habitats and restore on return')
+
+move(9000, 9000)
+updatePopulation(158, 44)
+assert.equal(activeResidents('market').length, 0, 'Market Square should remain unloaded from the harbor at a stop')
+move(158, 44, 500 / 3.6)
+sites.population.update(position, 0.05, velocity)
+assert.equal(activeResidents('market').length, 10, 'Boost should preload the Crossroads groups from the approach')
+const preloaded = activeResidents('market')[0]
+updatePopulation(235, 57)
+assert.equal(activeResidents('market')[0], preloaded, 'Driving into the square must keep the preloaded crowd')
+game.view.optimalArea.radius = 12
+updatePopulation(283, 66)
+const ageBefore = preloaded.routineAge
+sites.population.update(position, 0.02)
+assert.equal(preloaded.routineAge, ageBefore, 'Distant resident updates should be batched')
+for(let i = 0; i < 8; i++) sites.population.update(position, 0.02)
+assert.ok(preloaded.routineAge > ageBefore, 'Offscreen residents retain their routines')
+game.quality = { level: 1 }
+updatePopulation(235, 57)
+assert.equal(activeResidents('market').length, 10)
+assert.equal(activePopulation('market').length, 3)
+const loadedCount = [...sites.population.districts.values()].flatMap(district => district.groups).reduce((sum, group) => sum + group.members.length, 0)
+assert.ok(loadedCount <= 20, 'Touch profile must respect its lower population cap')
+assert.equal(preloaded.model.getObjectByName('leftLeg').castShadow, false)
+assert.equal(preloaded.model.getObjectByName('body').castShadow, true)
+game.quality.level = 0
+game.view.optimalArea.radius = 30
+move(9000, 9000)
+console.log('PASS: boost lookahead, in-view group retention, distant update cadence, and touch budget')
 
 for(const { id, x, z } of DESTINATIONS) {
  move(x, z)

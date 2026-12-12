@@ -43,10 +43,12 @@ their district's owner. The North Ridge Forest Pullout has its own owner
 so the clearing can load independently of the lodge. Lantern Harbor and
 Crossroads Village demonstrate adjacent groups.
 
-A group starts loading within 52 m of its closest home and retires beyond
-64 m. The two distances avoid repeated creation and removal at the same
-boundary. Within a 24-character budget, the closest complete groups take
-priority. Each character follows the same terrain surface as the district.
+On the desktop quality setting, groups load within 52 m of their nearest
+home and retire beyond 66 m, with a budget of 24 characters. The lower
+quality setting uses 44 m, 60 m, and a budget of 20. The gap between load
+and retire distances lets groups persist near a boundary. Complete groups
+in the camera area take priority, and groups ahead can load early at speed.
+Each character follows the same terrain surface as the district.
 Wildlife movement stays inside the assigned home radius and residents
 follow their authored routes. Unloading the district removes its models,
 movement state, and group ownership. Model geometry and materials are shared.
@@ -136,3 +138,28 @@ through lanes, and course boundaries. A landing marker gives nearby
 residents and wildlife time to retreat during free roam. Starting an
 activity disarms nearby free-play stacks, and cancelling a run or
 respawning clears pending challenge blasts. Retry rearms the challenge.
+
+## Visibility and performance in 2.4.10
+
+The streamer looks up to 44 m ahead along the hovercraft's path and gives
+groups near the camera extra room to stay loaded when the player passes
+them. Nearby characters and characters reacting to an impact still
+update each frame. Distant offscreen groups update about every 125 ms
+at desktop quality and every 180 ms at lower quality. The lower setting
+uses body-only shadows for nearby residents. Distant residents skip shadows.
+
+Short local browser samples used the same stops for the desktop and touch
+settings. Touch controls and lower quality ran in a desktop browser.
+Each cell reports characters projected into the camera view out of the
+active population. Camera projection does not account for occlusion.
+
+| Stop | Desktop | Touch |
+| --- | ---: | ---: |
+| Crossroads Market Square | 11 of 16 | 11 of 13 |
+| Cherry Gardens orchard | 4 of 11 | 5 of 11 |
+| Forest Pullout | 3 of 3 | 3 of 3 |
+| East Coast Highway approach | 0 of 13 | 0 of 11 |
+
+The approach sample faced down the highway with nearby groups offscreen.
+The integration check covers early loading at boost speed, retention in
+view, the slower cadence offscreen, and the lower quality budget.
