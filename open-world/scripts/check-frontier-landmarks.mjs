@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import * as THREE from 'three/webgpu'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { SERVICE_ROUTES, serviceCurve } from '../sources/Game/World/FrontierTraffic.js'
 import { DESTINATIONS, DRIVING_ROUTES, GARDEN_LAYOUT, HARBOR_CROSSINGS, HIGHWAYS, QUARRY_LAYOUT, RIDGE_LAYOUT, ROADSIDE_FRONTAGES, SIDE_ROADS, SOUTH_FIELD_LAYOUT, activityPathDistance, gardenBedDistance, nearestRoad, pointAlongRoad, southFieldBedDistance } from '../sources/Game/World/FrontierLayout.js'
 globalThis.ProgressEvent = class { constructor(type, fields) { Object.assign(this, { type }, fields) } }
 const root = new URL('../', import.meta.url)
@@ -526,6 +527,81 @@ for(const { id, x, z } of DESTINATIONS) {
  }
 }
 console.log('PASS: all eight districts spawn and unload residents at each planned stop within the population budget')
+
+game.resources.serviceVehicle = await loadGeometry('static/vehicle/oldSchool.glb')
+const noMotion = { x: 0, z: 0 }
+const getPhysical = game.physics.getPhysical
+game.physics.getPhysical = spec => {
+ const physical = getPhysical(spec)
+ if(spec.type === 'kinematicPositionBased')
+  physical.body = { setNextKinematicTranslation() {}, setNextKinematicRotation() {} }
+ return physical
+}
+for(const [id, route] of Object.entries(SERVICE_ROUTES)) {
+ const definition = DESTINATIONS.find(site => site.id === id)
+ move(definition.x, definition.z)
+ const [site, cart] = [...sites.traffic.sites].find(([site]) => site.definition === definition)
+ const curve = serviceCurve(route)
+ for(let i = 0; i < 240; i++) {
+  const { x, z } = curve.getPointAt(i / 240)
+  const where = `${id} service route at [${x.toFixed(2)}, ${z.toFixed(2)}]`
+  assert.ok(terrain.triangleHeightAt(x, z) > game.water.surfaceElevation + 0.12, `${where} is wet`)
+  assert.ok((nearestRoad(x, z, true)?.distance ?? Infinity) > 8, `${where} enters a highway`)
+  assert.ok(southFieldBedDistance(x, z) > 1, `${where} enters a crop bed`)
+  for(const { routines } of sites.population.districts.get(id).groups.filter(group => group.routines)) {
+   for(const { stops } of routines) {
+    for(let n = 1; n < stops.length; n++) {
+     const [ax, az] = stops[n - 1]
+     const [bx, bz] = stops[n]
+     const dx = bx - ax, dz = bz - az
+     const along = THREE.MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1)
+     assert.ok(Math.hypot(x - ax - along * dx, z - az - along * dz) > 1.55, `${where} crosses a resident route near [${ax}, ${az}]`)
+    }
+   }
+  }
+  for(const collider of site.solids) {
+   if(collider.shape !== 'cuboid' || collider.category === 'floor') continue
+   const offset = new THREE.Vector3(x - definition.x - collider.position.x, 0, z - definition.z - collider.position.z)
+   if(collider.quaternion) offset.applyQuaternion(collider.quaternion.clone().invert())
+   const dx = Math.max(0, Math.abs(offset.x) - collider.parameters[0])
+   const dz = Math.max(0, Math.abs(offset.z) - collider.parameters[2])
+   assert.ok(Math.hypot(dx, dz) > 0.85, `${where} clips scenery at [${collider.position.x + definition.x}, ${collider.position.z + definition.z}]`)
+  }
+ }
+ const [x, z] = route.points[0]
+ const watching = new THREE.Vector3(x - 17, terrain.triangleHeightAt(x, z), z + 10)
+ sites.traffic.update(watching, noMotion, 0.05)
+ const home = cart.model.position.clone()
+ const oldBody = cart.physical
+ let most = 0
+ let completedLap = false
+ for(let i = 0; i < 1800; i++) {
+  const station = cart.station
+  sites.traffic.update(watching, noMotion, 0.05)
+  most = Math.max(most, cart.speed)
+  if(cart.station < station) { completedLap = true; break }
+ }
+ assert.ok(completedLap && most > 3 && cart.pause > 0, 'Service vehicles must finish a loop and stop in the turnaround bay')
+ assert.ok(cart.model.position.distanceTo(home) < 0.03)
+ const direction = cart.curve.getTangentAt(0)
+ const crossing = new THREE.Vector3(-direction.z, 0, direction.x)
+ for(const side of [-1, 1]) {
+  const intersection = cart.model.position.clone().addScaledVector(crossing, side * 4)
+  const crossingVelocity = crossing.clone().multiplyScalar(-side * 8)
+  assert.ok(sites.traffic.mustYield(cart, [{ position: intersection, velocity: crossingVelocity }]), 'Yield to a crossing vehicle from either side')
+ }
+ const blocker = cart.model.position.clone().addScaledVector(direction, 2.2)
+ sites.traffic.update(blocker, noMotion, 0.05)
+ assert.ok(cart.yielding && cart.speed === 0, 'Give a stopped car room')
+ move(9000, 9000)
+ assert.ok(!cart.model && !bodies.has(oldBody) && sites.traffic.sites.size === 0)
+ move(definition.x, definition.z)
+ sites.traffic.update(watching, noMotion, 0.05)
+ const restored = [...sites.traffic.sites.values()].find(car => car.site.definition === definition)
+ assert.ok(restored.model.position.distanceTo(home) < 0.03 && restored.station === 0)
+ move(9000, 9000)
+}
+console.log('PASS: service vehicles drive full loops, yield both ways, park, and restore on return')
 
 for(const definition of DESTINATIONS){
  move(definition.x + definition.radius - 4,definition.z,500 / 3.6)

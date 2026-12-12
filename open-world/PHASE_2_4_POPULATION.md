@@ -103,3 +103,23 @@ The owls use short hops across land. The waterfront uses the existing
 cat model for dry-bank wildlife. The game has no aquatic animal model.
 The terrain check exercises movement, clearance from vehicle lanes, and
 stable group counts on return at all three stops.
+
+## Hovercraft reactions in 2.4.7
+
+Residents step to the side and wildlife retreats within its habitat when
+the hovercraft approaches their path. Faster approaches extend the
+warning distance. Settled hovercraft and passes in a separate lane let
+routines continue. After a short recovery, characters return along the
+same route. Nearby meteor impacts also trigger a retreat on dry ground.
+
+## Service traffic in 2.4.8
+
+| District | Where to follow a vehicle |
+| --- | --- |
+| South Field Market | Use Field Loop to reach the farm pickup yard north of Market Bridge. The runabout loops past the barn and pauses at a bay near `[158, 755]`. |
+| West Quarry Workshop | Take Shelf Road to Workshop Approach. A service runabout loops in the workshop forecourt and pauses near `[-858, 99]`. |
+
+Service vehicles brake for crossing traffic and a blocked lane. Their
+turnarounds are on local approaches away from highways and stunt routes.
+Leaving a district unloads the vehicle and its collider. On return, the
+vehicle begins another run at its bay.

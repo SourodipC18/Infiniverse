@@ -10,6 +10,7 @@ import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'
 import { ACTIVITY_ROUTES, DESTINATIONS, GARDEN_LAYOUT, HARBOR_CROSSINGS, MEADOW_ARRIVAL, QUARRY_LAYOUT, RIDGE_LAYOUT, SOUTH_FIELD_LAYOUT, VILLAGE_SQUARE } from './FrontierLayout.js'
 import { FrontierActivities } from './FrontierActivities.js'
 import { FrontierPopulation } from './FrontierPopulation.js'
+import { FrontierTraffic } from './FrontierTraffic.js'
 
 const HEIGHT = 0.23
 const Y_AXIS = new THREE.Vector3(0, 1, 0)
@@ -83,6 +84,7 @@ export class FrontierSites
             this.assets[key] = wrapper
         }
         this.population = new FrontierPopulation(this.assets, new MeshDefaultMaterial({ colorNode: attribute('color', 'vec3') }))
+        this.traffic = new FrontierTraffic(game)
     }
 
     build(definition, terrain, group)
@@ -603,6 +605,8 @@ export class FrontierSites
         }) : null
         this.loadedSites.add(site)
         this.population.attach(site)
+        site.serviceMaterial = this.districtMaterials.wood
+        this.traffic.attach(site)
         return site
     }
 
@@ -1027,6 +1031,7 @@ export class FrontierSites
             this.lastSite = site
         const velocity = this.game.physicalVehicle.chassis?.physical.body.linvel() ?? { x: 0, z: 0 }
         this.population.update(position, this.game.ticker.deltaScaled, velocity)
+        this.traffic.update(position, velocity, Math.min(this.game.ticker.deltaScaled, 0.05))
         this.activities.update(position)
     }
 
@@ -1035,6 +1040,7 @@ export class FrontierSites
         this.loadedSites.delete(site)
         this.activities.unload(site)
         this.population.detach(site)
+        this.traffic.detach(site)
         for(const point of site.points)
             this.game.interactivePoints.remove(point)
         if(site.physical)
