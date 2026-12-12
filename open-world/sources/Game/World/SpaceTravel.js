@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu'
+import { OrbitalFlight, TRANSFER_LENGTH, advanceFlight } from './OrbitalFlight.js'
 import { GATEWAYS } from './FrontierLayout.js'
 
 const ASCENT_SECONDS = 4
@@ -28,6 +29,13 @@ export class SpaceTravel
             keys: ['Keyboard.KeyE', 'Keyboard.Enter', 'Gamepad.cross'] }])
         game.inputs.events.on('orbitalAction', action => { if(action.active) this.act() })
         game.ticker.events.on('tick', () => this.groundPrompt(), 15)
+        for(const name of ['left', 'right', 'forward', 'backward', 'boost', 'brake'])
+            game.inputs.actions.get(name).categories.push('orbital')
+        this.mapButton = game.domElement.querySelector('.js-mini-map')
+        this.map = this.mapButton.querySelector('canvas').getContext('2d')
+        this.mapPlace = this.mapButton.querySelector('.js-mini-map-place')
+        this.mapDistance = this.mapButton.querySelector('.js-mini-map-distance')
+        this.speedometer = game.domElement.querySelector('.js-speedometer-value')
         this.camera = new THREE.PerspectiveCamera()
         this.focus = new THREE.Vector3()
         this.eye = new THREE.Vector3()
@@ -88,6 +96,7 @@ export class SpaceTravel
         this.camera.copy(view.camera, false)
         this.camera.far = 600
         this.camera.updateProjectionMatrix()
+        this.mapButton.disabled = true
         physicalVehicle.deactivate()
         world.explosiveCrates.clearMeteor()
         inputs.filters.delete('wandering')
@@ -108,6 +117,9 @@ export class SpaceTravel
         this.chassis.quaternion.copy(this.originalRotation)
         physicalVehicle.moveTo(this.origin, this.gate.heading + Math.PI)
         physicalVehicle.activate()
+        this.mapButton.disabled = false
+        this.speedometer.textContent = '0'
+        this.game.world.visualVehicle.displayedSpeed = 0
         inputs.filters.delete('orbital')
         inputs.filters.add('wandering')
         this.mode = 'home'
@@ -129,13 +141,71 @@ export class SpaceTravel
             this.lift = Math.min(1, this.lift + dt / ASCENT_SECONDS)
             if(this.lift === 1) this.enterOrbit()
         }
+        if(this.mode === 'orbit')
+        {
+            this.fly(dt)
+            return
+        }
         this.renderCorridor()
+    }
+
+    controls()
+    {
+        const { inputs, player } = this.game
+        const down = name => inputs.actions.get(name).active
+        const touch = new Set(player.hovercraftTouch.values())
+        const steer = Number(down('right') || touch.has('right')) - Number(down('left') || touch.has('left'))
+        return { steer: steer || inputs.gamepad.joysticks.left.safeX || 0,
+            boost: down('boost') || touch.has('boost'), drive: down('forward') || touch.has('drive'),
+            brake: down('backward') || down('brake') || touch.has('reverse') }
+    }
+
+    fly(dt)
+    {
+        const input = this.controls()
+        advanceFlight(this.flight.state, input, dt)
+        this.flight.render(this.game.rendering.renderer, this.game.viewport.ratio, input, dt)
+        const { distance, speed } = this.flight.state
+        this.speedometer.textContent = String(Math.round(speed * 3.6))
+        this.drawTransferMap(distance / TRANSFER_LENGTH)
+        if(distance >= TRANSFER_LENGTH) this.arrive()
+    }
+
+    drawTransferMap(progress)
+    {
+        const ctx = this.map, size = ctx.canvas.width
+        ctx.fillStyle = '#17172d'
+        ctx.fillRect(0, 0, size, size)
+        const start = size * .14, span = size * .72, mid = size / 2
+        ctx.strokeStyle = '#a4b9d1'
+        ctx.lineWidth = 3
+        ctx.beginPath()
+        ctx.moveTo(start, mid)
+        ctx.lineTo(start + span, mid)
+        ctx.stroke()
+        for(const [x, r, color] of [[start, 14, '#82af99'], [start + span, 20, '#d39681'], [start + span * progress, 7, '#fff3b7']])
+        {
+            ctx.fillStyle = color
+            ctx.beginPath()
+            ctx.arc(x, mid, r, 0, 2 * Math.PI)
+            ctx.fill()
+        }
+        this.mapPlace.textContent = 'Orbital transfer'
+        this.mapDistance.hidden = false
+        this.mapDistance.textContent = ((1 - progress) * TRANSFER_LENGTH / 1000).toFixed(2) + ' km to orbit'
+    }
+
+    arrive()
+    {
+        this.beginDescent()
     }
 
     enterOrbit()
     {
         this.mode = 'orbit'
-        this.message('Upper atmosphere', 'Return · E')
+        this.flight ??= new OrbitalFlight()
+        this.flight.start()
+        this.message('Orbital transfer · Steer, brake or boost', 'Abort · E')
     }
 
     renderCorridor()

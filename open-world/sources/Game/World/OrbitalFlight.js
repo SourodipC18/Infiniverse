@@ -1,0 +1,106 @@
+import * as THREE from 'three/webgpu'
+import { createHovercraft } from './Hovercraft.js'
+
+export const TRANSFER_LENGTH = 4140
+const CRUISE = 86
+const MAX_SPEED = 500 / 3.6
+
+export function advanceFlight(flight, input, dt)
+{
+    const target = input.brake ? 0 : input.boost ? MAX_SPEED : input.drive ? 111 : CRUISE
+    flight.speed += THREE.MathUtils.clamp(target - flight.speed, -84 * dt, 46 * dt)
+    flight.lateralSpeed = THREE.MathUtils.damp(flight.lateralSpeed, input.steer * 24, 5, dt)
+    flight.x = THREE.MathUtils.clamp(flight.x + flight.lateralSpeed * dt, -34, 34)
+    flight.distance = Math.min(TRANSFER_LENGTH, flight.distance + flight.speed * dt)
+}
+
+function planet(radius, shade, light)
+{
+    const geo = new THREE.IcosahedronGeometry(radius, 5)
+    const points = geo.getAttribute('position')
+    const colors = []
+    const dark = new THREE.Color(shade), bright = new THREE.Color(light)
+    for(let i = 0; i < points.count; i++)
+    {
+        const y = points.getY(i) / radius, x = points.getX(i) / radius
+        const stripe = Math.sin(22 * y + 3 * Math.sin(x * 3 + y * 8))
+        const tint = dark.clone().lerp(bright, 0.12 + 0.85 * THREE.MathUtils.smoothstep(stripe, -1, 1))
+        colors.push(tint.r, tint.g, tint.b)
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+    return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }))
+}
+
+export class OrbitalFlight
+{
+    constructor()
+    {
+        this.scene = new THREE.Scene()
+        this.scene.background = new THREE.Color('#101128')
+        this.camera = new THREE.PerspectiveCamera(51, 1, 0.1, 3000)
+        this.craft = createHovercraft()
+        this.craft.rotation.set(0, 0, 0)
+        this.scene.add(this.craft)
+        this.scene.add(new THREE.HemisphereLight('#e5deff', '#555585', 1.8))
+        const sun = new THREE.DirectionalLight('#ffdfbd', 2.8)
+        sun.position.set(-80, 60, 35)
+        this.scene.add(sun)
+        const points = []
+        for(let i = 0; i < 1800; i++)
+        {
+            const y = 1 - 2 * (i + 0.5) / 1800
+            const r = Math.sqrt(1 - y * y), angle = i * 2.39996323
+            points.push(1800 * r * Math.cos(angle), 1800 * y, 1800 * r * Math.sin(angle))
+        }
+        const stars = new THREE.BufferGeometry()
+        stars.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
+        this.scene.add(new THREE.Points(stars, new THREE.PointsMaterial({ size: 2.9, color: '#ebe4ff' })))
+        this.destination = planet(1, '#654b85', '#dd966b')
+        this.scene.add(this.destination)
+        this.rings = new THREE.Mesh(new THREE.RingGeometry(1.34, 1.83, 96),
+            new THREE.MeshBasicMaterial({ color: '#c4a6b0', transparent: true, opacity: .43, side: THREE.DoubleSide }))
+        this.rings.rotation.set(1.23, .21, -.29)
+        this.destination.add(this.rings)
+        this.home = planet(95, '#284e6e', '#92a77a')
+        this.home.position.set(-168, -92, -290)
+        this.scene.add(this.home)
+        const geo = new THREE.OctahedronGeometry(1)
+        const material = new THREE.MeshBasicMaterial({ color: '#a3dedb' })
+        this.buoys = Array.from({ length: 16 }, () => {
+            const mesh = new THREE.Mesh(geo, material)
+            mesh.scale.set(.7, 2.5, .7)
+            this.scene.add(mesh)
+            return mesh
+        })
+        this.target = new THREE.Vector3()
+    }
+
+    start()
+    {
+        this.state = { distance: 0, speed: CRUISE, x: 0, lateralSpeed: 0 }
+        this.camera.position.set(0, 4.5, 13)
+        this.craft.rotation.set(0, 0, 0)
+    }
+
+    render(renderer, aspect, input, dt)
+    {
+        const { distance, x, lateralSpeed } = this.state
+        const fraction = distance / TRANSFER_LENGTH
+        this.craft.position.set(x, 0, 0)
+        this.craft.rotation.z = -lateralSpeed / 100
+        this.craft.rotation.y = -lateralSpeed / 130
+        this.craft.userData.brakeMaterial.color.set(input.brake ? '#ff3745' : '#9b1525')
+        this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, x * .87, 5, dt)
+        this.camera.lookAt(this.target.set(x * .95, .7, -11))
+        this.camera.aspect = aspect
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, input.boost ? 63 : 51, 3, dt)
+        this.camera.updateProjectionMatrix()
+        this.destination.position.set(92 * (1 - fraction), 32, -540)
+        this.destination.scale.setScalar(26 + 156 * fraction ** 2)
+        this.home.position.y = -92 - 200 * fraction
+        this.buoys.forEach((mesh, i) => {
+            mesh.position.set(i % 2 ? 39 : -39, -3, 10 - ((Math.floor(i / 2) * 55 - distance) % 440 + 440) % 440)
+        })
+        renderer.render(this.scene, this.camera)
+    }
+}

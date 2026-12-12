@@ -22,8 +22,17 @@
         cursor pointer
 
 .input-filter-orbital
-    .js-menu-trigger, .js-map-trigger, .js-touch-buttons
+    .speedometer, .mini-map
+        display block
+    .mini-map-expand
         display none
+    @media (pointer: coarse)
+        .hovercraft-pad
+            display flex
+        .mini-map
+            bottom 78px
+    .game .js-menu-trigger, .game .js-map-trigger, .game .js-touch-buttons
+        display none !important
 
 @media (max-width: 650px)
     .orbital-panel
