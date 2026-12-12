@@ -79,10 +79,6 @@ export class PhysicsVehicle
 
         this.game.ticker.events.on('tick', () =>
         {
-            this.updatePrePhysics()
-        }, 2)
-        this.game.ticker.events.on('tick', () =>
-        {
             this.updatePostPhysics()
         }, 5)
     }
@@ -174,8 +170,8 @@ export class PhysicsVehicle
             maxSuspensionForce: 150,
             maxSuspensionTravel: 2,
             sideFrictionStiffness: 3,
-            suspensionCompression: 10,
-            suspensionRelaxation: 2.7,
+            suspensionCompression: 6,
+            suspensionRelaxation: 4.5,
             suspensionStiffness: 25,
         }
 
@@ -501,36 +497,39 @@ export class PhysicsVehicle
         this.chassis.physical.body.setAngvel({ x: 0, y: 0, z: 0 })
 
         this.position.copy(position)
+        this.speed = this.xzSpeed = this.forwardSpeed = 0
     }
 
-    updatePrePhysics()
+    updatePrePhysics(delta)
     {
         // Engine force
+        const body = this.chassis.physical.body
+        const velocity = body.linvel()
+        const speed = Math.hypot(velocity.x, velocity.z)
+        const forward = new THREE.Vector3(1, 0, 0).applyQuaternion(body.rotation())
+        forward.y = 0
+        forward.normalize()
+        const signedSpeed = velocity.x * forward.x + velocity.z * forward.z
+        const { accelerating, boosting, braking } = this.game.player
         const topSpeed = lerp(this.topSpeed, this.topSpeedBoost, this.game.player.boosting)
-        const overflowSpeed = Math.max(0, this.speed - topSpeed)
-        let engineForce = (this.game.player.accelerating * (1 + this.game.player.boosting * this.boostMultiplier)) * this.engineForceAmplitude * this.chassis.driveForceScale / (1 + overflowSpeed) * this.game.ticker.deltaScaled
+        const overflowSpeed = Math.max(0, speed - topSpeed)
+        let engineForce = accelerating * (1 + boosting * this.boostMultiplier) * this.engineForceAmplitude * this.chassis.driveForceScale / ((1 + overflowSpeed) * 60)
 
         // Brake
-        let brake = this.game.player.braking
+        let brake = braking
         this.brakeLightsActive = brake > 0
 
-        if(!this.game.player.braking && Math.abs(this.game.player.accelerating) < 0.1)
+        if(!braking && Math.abs(accelerating) < 0.1)
             brake = this.idleBrake
     
-        if(
-            this.speed > 0.5 &&
-            (
-                (this.game.player.accelerating > 0 && !this.goingForward) ||
-                (this.game.player.accelerating < 0 && this.goingForward)
-            )
-        )
+        if(Math.abs(signedSpeed) > 0.5 && accelerating * signedSpeed < 0)
         {
             brake = this.reverseBrake
             this.brakeLightsActive = true
             engineForce = 0
         }
 
-        brake *= this.brakeAmplitude * this.chassis.driveForceScale * this.game.ticker.deltaScaled
+        brake *= this.brakeAmplitude * this.chassis.driveForceScale * delta
 
         // Steer
         const steer = this.game.player.steering * this.steeringAmplitude
@@ -559,21 +558,16 @@ export class PhysicsVehicle
         }
 
         // Update controller
-        const delta = this.game.quality.level === 1 ? 1/60 : Math.min(1/60, this.game.ticker.deltaAverage)
         this.controller.updateVehicle(delta)
 
-        if(this.game.player.boosting && this.game.player.accelerating > 0 && !this.game.player.braking)
+        if(boosting && accelerating > 0 && !braking)
         {
-            const body = this.chassis.physical.body
-            const velocity = body.linvel()
-            const forward = new THREE.Vector3(1, 0, 0).applyQuaternion(body.rotation())
-            forward.y = 0
-            forward.normalize()
-            const speed = Math.hypot(velocity.x, velocity.z)
-            const target = Math.min(this.topSpeedBoost, speed + 12 * delta)
-            const carry = speed > .1 ? new THREE.Vector3(velocity.x / speed, 0, velocity.z / speed) : forward.clone()
-            carry.lerp(forward, Math.min(1, delta * 4)).normalize()
-            body.setLinvel({ x: carry.x * target, y: velocity.y, z: carry.z * target }, true)
+            const drivenVelocity = body.linvel()
+            const drivenSpeed = Math.hypot(drivenVelocity.x, drivenVelocity.z)
+            const target = Math.min(this.topSpeedBoost, drivenSpeed + 6 * delta)
+            const carry = drivenSpeed > 0.1 ? new THREE.Vector3(drivenVelocity.x / drivenSpeed, 0, drivenVelocity.z / drivenSpeed) : forward.clone()
+            carry.lerp(forward, Math.min(1, delta * 2)).normalize()
+            body.setLinvel({ x: carry.x * target, y: drivenVelocity.y, z: carry.z * target }, true)
         }
     }
 

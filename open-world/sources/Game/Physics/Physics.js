@@ -262,7 +262,9 @@ export class Physics
 
     update()
     {
-        this.world.timestep = this.game.ticker.deltaScaled
+        const frameTime = this.game.ticker.deltaScaled
+        if(frameTime <= 0)
+            return
     
         for(const physical of this.physicals)
         {
@@ -281,7 +283,18 @@ export class Physics
             }
         }
         
-        // this.world.step()
+        // The vehicle raycasts apply spring impulses. Advance them and Rapier
+        // by the same small step so ride height does not depend on frame rate.
+        const steps = Math.max(1, Math.ceil(frameTime * 60 - 1e-6))
+        const step = frameTime / steps
+        for(let i = 0; i < steps; i++)
+            this.stepVehicle(step)
+    }
+
+    stepVehicle(delta)
+    {
+        this.world.timestep = delta
+        this.game.physicalVehicle.updatePrePhysics(delta)
         this.chassisImpactVelocity.copy(this.game.physicalVehicle.chassis.physical.body.linvel())
         this.world.step(this.eventQueue)
 
