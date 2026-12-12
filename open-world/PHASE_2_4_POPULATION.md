@@ -163,3 +163,32 @@ active population. Camera projection does not account for occlusion.
 The approach sample faced down the highway with nearby groups offscreen.
 The integration check covers early loading at boost speed, retention in
 view, the slower cadence offscreen, and the lower quality budget.
+
+## Return visits in 2.4.11
+
+The browser playtest parked in each district, stepped its normal
+population routines, drove through the area, moved out of streaming
+range, and returned. These are counts at the selected stopping points,
+where some groups in the same district can be farther away.
+
+| Stop | Before and after | Characters observed moving |
+| --- | ---: | ---: |
+| Crossroads Market Square | 13 | 11 |
+| Lantern Harbor east quay | 5 | 3 |
+| Cherry Gardens orchard | 11 | 8 |
+| North Ridge Lodge trail | 3 | 2 |
+| South Field farm pickup | 6 | 4 |
+| West Quarry workshop | 3 | 2 |
+| Meadow spectator parking | 3 | 1 |
+| Birch Overlook | 5 | 4 |
+| Forest Pullout | 3 | 2 |
+
+Departing removed the old character models. Returning restored the
+observed counts with distinct models and the same habitat homes.
+The quarry runabout advanced around its service loop in the browser.
+The integration checks also exercise reactions, full routine cycles,
+and traffic yielding.
+
+The playtest captured the busy market, farm pickup, owl clearing,
+and quarry service route. The existing animals are cats and owls.
+The waterfront wildlife remains on dry banks.
