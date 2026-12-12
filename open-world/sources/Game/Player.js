@@ -481,6 +481,7 @@ export class Player
 
     respawn(respawnName = null, callback = null)
     {
+        this.respawnPending = true
         this.game.overlay.show(() =>
         {
             if(typeof callback === 'function')
@@ -501,6 +502,7 @@ export class Player
             )
             
             this.state = Player.STATE_DEFAULT
+            this.respawnPending = false
             this.game.overlay.hide()
         })
     }

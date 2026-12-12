@@ -1,12 +1,17 @@
 import * as THREE from 'three/webgpu'
 
+import { ORBITAL_ROUTES, TRANSFER_LENGTH, laneOffset } from './OrbitalRoutes.js'
+
 // Stations leave room to identify each field, change lanes and recover between hits.
-export function debrisField()
+export function debrisField(route = ORBITAL_ROUTES.east, homeward = false)
 {
-    return [0, -19, 16, 0, 24, -23, 0, 15, -12, 0, 18, -17].map((x, i) => ({
-        x, station: 340 + 301 * i, meteor: i % 3 === 1, radius: i % 3 === 1 ? 4.5 : 6,
-        spent: false
-    }))
+    const field = route.lanes.map((x, i) => {
+        const station = 340 + i * (TRANSFER_LENGTH - 690) / (route.lanes.length - 1)
+        const meteor = i % route.meteorEvery === 1
+        return { x: homeward ? -x : x, station: homeward ? TRANSFER_LENGTH - station : station,
+            meteor, radius: meteor ? 4.5 : 6, spent: false }
+    })
+    return homeward ? field.reverse() : field
 }
 
 export function hazardPosition(hazard, distance)
@@ -34,7 +39,7 @@ export class OrbitalHazards
 {
     constructor(scene)
     {
-        this.field = debrisField()
+        const poolSize = Math.max(...Object.values(ORBITAL_ROUTES).map(route => route.lanes.length))
         const rock = new THREE.IcosahedronGeometry(1, 0)
         const stone = new THREE.MeshStandardMaterial({ color: '#b997a7', flatShading: true })
         const ember = new THREE.MeshStandardMaterial({ color: '#ffd392', emissive: '#ff5a26', emissiveIntensity: .85 })
@@ -42,16 +47,14 @@ export class OrbitalHazards
         tail.translate(0, 6, 0)
         const halo = new THREE.TorusGeometry(1, .035, 6, 44)
         const warning = new THREE.MeshBasicMaterial({ color: '#ffbd79', transparent: true, opacity: .8 })
-        this.meshes = this.field.map(h => {
-            const body = new THREE.Mesh(rock, h.meteor ? ember : stone)
-            body.scale.set(h.radius, h.radius * .9, h.radius)
+        this.stone = stone
+        this.ember = ember
+        this.meshes = Array.from({ length: poolSize }, () => {
+            const body = new THREE.Mesh(rock, stone)
             scene.add(body)
-            let trail
-            if(h.meteor) {
-                trail = new THREE.Mesh(tail, ember)
-                trail.rotation.z = .36
-                scene.add(trail)
-            }
+            const trail = new THREE.Mesh(tail, ember)
+            trail.rotation.z = .36
+            scene.add(trail)
             const ring = new THREE.Mesh(halo, warning)
             scene.add(ring)
             return { body, trail, ring }
@@ -63,9 +66,19 @@ export class OrbitalHazards
         this.burst.visible = false
     }
 
-    reset(distance = 0)
+    reset(route, homeward, distance)
     {
-        for(const h of this.field) h.spent = h.station < distance
+        this.route = route
+        this.homeward = homeward
+        this.field = debrisField(route, homeward)
+        this.meshes.forEach(({ body, trail, ring }, i) => {
+            body.visible = trail.visible = ring.visible = false
+            const h = this.field[i]
+            if(!h) return
+            h.spent = h.station < distance
+            body.material = h.meteor ? this.ember : this.stone
+            body.scale.set(h.radius, h.radius * .9, h.radius)
+        })
         this.hitTime = 0
         this.burst.visible = false
     }
@@ -82,13 +95,14 @@ export class OrbitalHazards
             const { body, trail, ring } = this.meshes[i]
             const p = hazardPosition(h, distance)
             body.visible = ring.visible = !h.spent && p.z > -560 && p.z < 12
-            if(trail) trail.visible = body.visible
+            trail.visible = body.visible && h.meteor
             if(!body.visible) return
-            body.position.set(p.x, p.y, p.z)
+            const offset = laneOffset(this.route, distance, -p.z, this.homeward)
+            body.position.set(p.x + offset, p.y, p.z)
             body.rotation.x += dt * (.21 + i * .013)
             body.rotation.y += dt * .34
-            if(trail) trail.position.copy(body.position)
-            ring.position.set(h.x, 0, p.z)
+            if(trail.visible) trail.position.copy(body.position)
+            ring.position.set(h.x + offset, 0, p.z)
             ring.scale.setScalar(h.radius + 2.4)
         })
         this.hitTime = Math.max(0, this.hitTime - dt)

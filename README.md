@@ -51,7 +51,19 @@ The Vercel link above opens the Twilight Island release.
 | 2.7 | East, North, West, and South gateways with signed turnarounds at 2.00 km. |
 | 2.8 | Checked all four highways and four regional back roads, their chunk seams, and gateway arrivals. Added advance warnings for bends. |
 
-Phase 3 begins with travel beyond the four planet gateways.
+### Phase 3 orbital travel
+
+Drive to the launch apron at the end of any 2 km highway, or press **M** and select its gateway. Drive out through the arch to lift off, or press **E** or tap **Launch** on the apron. Each gateway follows a different debris field to Cinder Basin. The minimap follows the transfer and switches to a surface map on landing.
+
+| Subphase | Playable feature |
+| --- | --- |
+| 3.1 | Launch from East Gateway, abort the climb and land back on the apron. |
+| 3.2 | Steer through space, brake to a stop or boost to 500 km/h. Uninterrupted transfers take about 30–48 seconds. |
+| 3.3 | Dodge asteroids and falling meteors. Three hits disable the craft. Retry at the start or the halfway checkpoint. |
+| 3.4 | Land on Cinder Basin, drive among survey domes and the relay spire, and hit volatile ore to experience low-gravity blasts. Stop inside the illuminated return pad and launch to fly back to the same gateway. |
+| 3.5 | Follow Lantern Passage from the east, Polar Arc from the north, Quarry Belt from the west, or Solar Reach from the south. Each has its own marked lane, lighting and obstacle layout. |
+
+In flight, **A/D** or the arrow keys steer, **W** increases cruise speed, **B/S** brakes, and **Shift** boosts. The on-screen action button offers abort or retry when available. Run `node scripts/check-orbital-flight.mjs` from `open-world` to check route reversal, gravity, collision detection and transfer times.
 
 ### How to run these development prompts
 

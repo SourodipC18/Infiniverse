@@ -1,9 +1,46 @@
 import assert from 'node:assert/strict'
-import { advanceFlight, TRANSFER_LENGTH } from '../sources/Game/World/OrbitalFlight.js'
-
+import { advanceFlight, OrbitalFlight } from '../sources/Game/World/OrbitalFlight.js'
 import { debrisField, crossedHazard } from '../sources/Game/World/OrbitalHazards.js'
-
 import { CINDER_GRAVITY, cinderHeight, driveCinder, newSurfaceState } from '../sources/Game/World/CinderSurface.js'
+import { ORBITAL_ROUTES, TRANSFER_LENGTH, laneOffset } from '../sources/Game/World/OrbitalRoutes.js'
+import { SpaceTravel, launchGateway } from '../sources/Game/World/SpaceTravel.js'
+import { GATEWAYS } from '../sources/Game/World/FrontierLayout.js'
+
+for(const g of GATEWAYS) {
+    const route = ORBITAL_ROUTES[g.road.id]
+    assert.equal(launchGateway(g.x + g.start[0], g.z + g.start[1]), g)
+    assert.equal(launchGateway(g.x - g.tz * 16, g.z + g.tx * 16), undefined)
+    const out = debrisField(route)
+    const back = debrisField(route, true).reverse()
+    out.forEach((h, i) => {
+        assert.equal(h.x, -back[i].x)
+        assert.equal(h.station + back[i].station, TRANSFER_LENGTH)
+        assert.equal(h.meteor, back[i].meteor)
+    })
+    assert.equal(laneOffset(route, 300, 0, false), 0)
+}
+// Recover on either side of the midpoint, including the reversed debris chart.
+const flightScene = new OrbitalFlight()
+flightScene.route = ORBITAL_ROUTES.south
+for(const homeward of [false, true]) {
+    flightScene.homeward = homeward
+    for(const fraction of [.26, .72]) {
+        flightScene.start()
+        flightScene.state.distance = TRANSFER_LENGTH * fraction
+        flightScene.state.shields = 0
+        const travel = { active: true, mode: 'disabled', flight: flightScene, message() {} }
+        SpaceTravel.prototype.act.call(travel)
+        const checkpoint = fraction < .5 ? 0 : TRANSFER_LENGTH / 2
+        assert.equal(travel.mode, 'orbit')
+        assert.equal(flightScene.state.distance, checkpoint)
+        assert.equal(flightScene.state.shields, 3)
+        assert.ok(flightScene.hazards.field.every(h => h.spent === (h.station < checkpoint)))
+    }
+}
+
+const parked = newSurfaceState()
+driveCinder(parked, { steer: 0 }, 0)
+assert.deepEqual(parked, newSurfaceState())
 
 const airborne = { ...newSurfaceState(), y: 8, vy: 5, grounded: false }
 for(let frame = 0; frame < 60; frame++) driveCinder(airborne, { steer: 0 }, 1 / 60)

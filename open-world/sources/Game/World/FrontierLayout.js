@@ -490,7 +490,7 @@ export const ROAD_SIGNS = [
 const routeLeg = (road, from, to = road.length) => ({ road, from, to })
 export const DRIVING_ROUTES = {
     ...Object.fromEntries(GATEWAYS.map(gateway => [gateway.id, {
-        approach: `${gateway.road.name} · Turnaround at 2.00 km`,
+        approach: `${gateway.road.name} · Orbital launch at 2.00 km`,
         legs: [routeLeg(gateway.road, 0, gateway.distance)]
     }])),
     harbor: {

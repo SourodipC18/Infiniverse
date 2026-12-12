@@ -105,7 +105,7 @@ export class FrontierGateways
         context.fillStyle = '#fff2df'
         context.font = 'bold 43px sans-serif'
         context.textAlign = 'center'
-        context.fillText(`${gateway.name.toUpperCase()}  ·  2.00 KM`, 256, 63, 490)
+        context.fillText(`${gateway.name.toUpperCase()}  ·  ORBITAL LAUNCH`, 256, 63, 490)
         const texture = new THREE.CanvasTexture(canvas)
         texture.colorSpace = THREE.SRGBColorSpace
         const boardMaterial = new THREE.MeshBasicMaterial({ map: texture })
@@ -149,7 +149,7 @@ export class FrontierGateways
         if(now >= (this.warnAfter ?? -Infinity))
         {
             this.warnAfter = now + 5
-            this.activities.notify(`${gateway.name} · Braking for turnaround`)
+            this.activities.notify(`${gateway.name} · Launch arch ahead`)
         }
     }
 }

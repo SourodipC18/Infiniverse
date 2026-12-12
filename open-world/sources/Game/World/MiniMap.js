@@ -117,7 +117,7 @@ export class MiniMap
         const site = gateway ?? destinationAt(x, z)
         const road = nearby?.distance < 15 ? nearby.road : null
         const place = inside ? 'Island hub' : site?.name ?? (road?.name || 'Open terrain')
-        const distance = gateway ? '2.00 km · Turnaround' : !inside && road?.highway ? `${km(nearby.station)} along highway`
+        const distance = gateway ? '2.00 km · Launch pad' : !inside && road?.highway ? `${km(nearby.station)} along highway`
             : inside ? '' : `${km(Math.hypot(x, z))} from island`
         if(this.place.textContent !== place)
             this.place.textContent = place

@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu'
-import { OrbitalFlight, TRANSFER_LENGTH } from './OrbitalFlight.js'
+import { ORBITAL_ROUTES, TRANSFER_LENGTH, laneCenter } from './OrbitalRoutes.js'
+import { OrbitalFlight } from './OrbitalFlight.js'
 import { CinderSurface, BASIN_RADIUS, LANDMARKS } from './CinderSurface.js'
 import { GATEWAYS } from './FrontierLayout.js'
 
@@ -8,7 +9,6 @@ const ASCENT_SECONDS = 4
 export function launchGateway(x, z)
 {
     return GATEWAYS.find(gate => {
-        if(gate.road.id !== 'east') return false
         const dx = x - gate.x, dz = z - gate.z
         const along = dx * gate.tx + dz * gate.tz
         const across = dz * gate.tx - dx * gate.tz
@@ -25,6 +25,9 @@ export class SpaceTravel
         this.panel = game.domElement.querySelector('.orbital-panel')
         this.label = this.panel.querySelector('span')
         this.button = this.panel.querySelector('button')
+        this.button.addEventListener('keydown', event => {
+            if(event.key === 'Enter') event.preventDefault()
+        })
         this.button.onclick = () => this.act()
         game.inputs.addActions([{ name: 'orbitalAction', categories: ['wandering', 'orbital'],
             keys: ['Keyboard.KeyE', 'Keyboard.Enter', 'Gamepad.cross'] }])
@@ -52,9 +55,10 @@ export class SpaceTravel
     eligibleGate()
     {
         const { inputs, player, world } = this.game
-        if(!inputs.filters.has('wandering') || player.state !== 1 || world.floor.streamedTerrain.frontier.sites.activities.active)
+        if(!inputs.filters.has('wandering') || player.state !== 1 || player.respawnPending || world.floor.streamedTerrain.frontier.sites.activities.active)
             return null
-        return launchGateway(player.position.x, player.position.z)
+        const { x, z } = this.game.physicalVehicle.position
+        return launchGateway(x, z)
     }
 
     groundPrompt()
@@ -62,7 +66,17 @@ export class SpaceTravel
         if(this.active) return
         const gate = this.eligibleGate()
         this.panel.hidden = !gate
-        if(gate) this.message(gate.name, 'Launch · E')
+        if(!gate) {
+            this.approachGate = null
+            return
+        }
+        const { x, z } = this.game.player.position
+        const along = (x - gate.x) * gate.tx + (z - gate.z) * gate.tz
+        const crossed = this.approachGate === gate && this.previousAlong < 0 && along >= 0
+        this.approachGate = gate
+        this.previousAlong = along
+        if(crossed) this.launch(gate)
+        else this.message(gate.name + ' · ' + ORBITAL_ROUTES[gate.road.id].name, 'Launch · E')
     }
 
     message(status, action)
@@ -106,7 +120,9 @@ export class SpaceTravel
     launch(gate)
     {
         const { world, inputs, physicalVehicle, view } = this.game
+        this.approachGate = null
         this.gate = gate
+        this.route = ORBITAL_ROUTES[gate.road.id]
         this.homeward = false
         this.mode = 'ascent'
         this.lift = 0
@@ -231,20 +247,24 @@ export class SpaceTravel
         ctx.fillStyle = '#17172d'
         ctx.fillRect(0, 0, size, size)
         const start = size * .14, span = size * .72, mid = size / 2
-        ctx.strokeStyle = '#a4b9d1'
+        ctx.strokeStyle = this.route.light
         ctx.lineWidth = 3
         ctx.beginPath()
-        ctx.moveTo(start, mid)
-        ctx.lineTo(start + span, mid)
+        const pathY = t => mid + (laneCenter(this.route, TRANSFER_LENGTH * t) - laneCenter(this.route, 0)) * size / 1300
+        for(let i = 0; i <= 64; i++) {
+            const t = i / 64
+            if(i === 0) ctx.moveTo(start, pathY(0))
+            else ctx.lineTo(start + span * t, pathY(t))
+        }
         ctx.stroke()
         for(const [x, r, color] of [[start, 14, '#82af99'], [start + span, 20, '#d39681'], [start + span * (this.homeward ? 1 - progress : progress), 7, '#fff3b7']])
         {
             ctx.fillStyle = color
             ctx.beginPath()
-            ctx.arc(x, mid, r, 0, 2 * Math.PI)
+            ctx.arc(x, pathY((x - start) / span), r, 0, 2 * Math.PI)
             ctx.fill()
         }
-        this.mapPlace.textContent = 'Orbital transfer'
+        this.mapPlace.textContent = this.route.name
         this.mapDistance.hidden = false
         this.mapDistance.textContent = ((1 - progress) * TRANSFER_LENGTH / 1000).toFixed(2) + ' km to ' + (this.homeward ? this.gate.name : 'Cinder')
     }
@@ -347,6 +367,7 @@ export class SpaceTravel
         this.blendView()
         this.mode = 'orbit'
         this.flight ??= new OrbitalFlight()
+        this.flight.route = this.route
         this.flight.homeward = this.homeward
         this.flight.start()
         this.message((this.homeward ? this.gate.name : 'Cinder Basin') + ' · Steer clear of debris', 'Abort · E')

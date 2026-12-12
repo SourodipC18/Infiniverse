@@ -27,6 +27,7 @@ export function newSurfaceState()
 
 export function driveCinder(s, input, dt)
 {
+    if(dt <= 0) return
     const target = input.brake ? (input.reverse ? -12 : 0) : input.boost ? 500 / 3.6 : input.drive ? 38 : 0
     const acceleration = input.brake ? 42 : input.boost ? 44 : input.drive ? 17 : 8
     s.speed += THREE.MathUtils.clamp(target - s.speed, -acceleration * dt, acceleration * dt)

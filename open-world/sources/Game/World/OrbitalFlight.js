@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu'
 import { OrbitalHazards, crossedHazard } from './OrbitalHazards.js'
 import { createHovercraft } from './Hovercraft.js'
 
-export const TRANSFER_LENGTH = 4140
+import { TRANSFER_LENGTH, laneOffset } from './OrbitalRoutes.js'
 const CRUISE = 86
 const MAX_SPEED = 500 / 3.6
 
@@ -73,6 +73,11 @@ export class OrbitalFlight
             this.scene.add(mesh)
             return mesh
         })
+        this.belt = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
+            new THREE.MeshStandardMaterial({ roughness: 1 }), 96)
+        this.belt.frustumCulled = false
+        this.scene.add(this.belt)
+        this.rock = new THREE.Object3D()
         this.hazards = new OrbitalHazards(this.scene)
         this.target = new THREE.Vector3()
     }
@@ -80,7 +85,10 @@ export class OrbitalFlight
     start(distance = 0)
     {
         this.state = { distance, speed: CRUISE, x: 0, lateralSpeed: 0, shields: 3 }
-        this.hazards.reset(distance)
+        this.hazards.reset(this.route, this.homeward, distance)
+        this.scene.background.set(this.route.sky)
+        this.buoys[0].material.color.set(this.route.light)
+        this.belt.material.color.set(this.route.dust)
         this.camera.position.set(0, 4.5, 13)
         this.craft.rotation.set(0, 0, 0)
     }
@@ -120,8 +128,22 @@ export class OrbitalFlight
         departure.scale.setScalar(95)
         departure.position.set(-168, -92 - 200 * fraction, -290)
         this.buoys.forEach((mesh, i) => {
-            mesh.position.set(i % 2 ? 39 : -39, -3, 10 - ((Math.floor(i / 2) * 55 - distance) % 440 + 440) % 440)
+            const ahead = ((Math.floor(i / 2) * 55 - distance) % 440 + 440) % 440 - 10
+            mesh.position.set((i % 2 ? 39 : -39) + laneOffset(this.route, distance, ahead, this.homeward), -3, -ahead)
         })
+        for(let i = 0; i < this.belt.count; i++) {
+            const side = i % 2 ? 1 : -1
+            const x = side * (64 + i * 31 % 310)
+            const depth = ((i * 97 - distance) % 1100 + 1100) % 1100
+            this.rock.position.set(x + laneOffset(this.route, distance, depth, this.homeward),
+                x * this.route.belt + 18 * Math.sin(i * 3.6), -depth)
+            this.rock.rotation.set(i, i + depth * .0007, 0)
+            const size = 1.4 + i * 3 % 8
+            this.rock.scale.set(size, size * .72, size * 1.2)
+            this.rock.updateMatrix()
+            this.belt.setMatrixAt(i, this.rock.matrix)
+        }
+        this.belt.instanceMatrix.needsUpdate = true
         this.hazards.draw(distance, dt, this.craft)
         renderer.render(this.scene, this.camera)
     }
