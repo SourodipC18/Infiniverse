@@ -62,7 +62,7 @@ export class OrbitalFlight
             new THREE.MeshBasicMaterial({ color: '#c4a6b0', transparent: true, opacity: .43, side: THREE.DoubleSide }))
         this.rings.rotation.set(1.23, .21, -.29)
         this.destination.add(this.rings)
-        this.home = planet(95, '#284e6e', '#92a77a')
+        this.home = planet(1, '#284e6e', '#92a77a')
         this.home.position.set(-168, -92, -290)
         this.scene.add(this.home)
         const geo = new THREE.OctahedronGeometry(1)
@@ -113,9 +113,12 @@ export class OrbitalFlight
         this.camera.aspect = aspect
         this.camera.fov = THREE.MathUtils.damp(this.camera.fov, input.boost ? 63 : 51, 3, dt)
         this.camera.updateProjectionMatrix()
-        this.destination.position.set(92 * (1 - fraction), 32, -540)
-        this.destination.scale.setScalar(26 + 156 * fraction ** 2)
-        this.home.position.y = -92 - 200 * fraction
+        const destination = this.homeward ? this.home : this.destination
+        const departure = this.homeward ? this.destination : this.home
+        destination.position.set(92 * (1 - fraction), 32, -540)
+        destination.scale.setScalar(26 + 156 * fraction ** 2 + 304 * fraction ** 24)
+        departure.scale.setScalar(95)
+        departure.position.set(-168, -92 - 200 * fraction, -290)
         this.buoys.forEach((mesh, i) => {
             mesh.position.set(i % 2 ? 39 : -39, -3, 10 - ((Math.floor(i / 2) * 55 - distance) % 440 + 440) % 440)
         })

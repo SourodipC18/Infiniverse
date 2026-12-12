@@ -1,0 +1,229 @@
+import * as THREE from 'three/webgpu'
+import { createHovercraft } from './Hovercraft.js'
+
+export const CINDER_GRAVITY = 3.7
+export const BASIN_RADIUS = 275
+export const LANDMARKS = [
+    { name: 'Return pad', x: 0, z: 0, color: '#b3ebe4' },
+    { name: 'Survey domes', x: -47, z: -64, color: '#f0d7a9' },
+    { name: 'Relay spire', x: 62, z: -122, color: '#ead0ff' },
+    { name: 'Impact basin', x: 57, z: 72, color: '#ffb58d' }
+]
+
+export function cinderHeight(x, z)
+{
+    const radius = Math.hypot(x, z)
+    const flat = THREE.MathUtils.smoothstep(radius, 12, 38)
+    const crater = Math.hypot(x - 57, z - 72)
+    const lip = 6 * Math.exp(-((crater - 24) ** 2) / 63) - 5 * Math.exp(-(crater ** 2) / 370)
+    return flat * (2.8 * Math.sin(x * .046 + z * .024) + 2.3 * Math.sin(z * .082)
+        + 1.4 * Math.cos(x * .094 - z * .04) + lip) + 26 * THREE.MathUtils.smoothstep(radius, 222, 295)
+}
+
+export function newSurfaceState()
+{
+    return { x: 0, z: 0, y: .68, vy: 0, heading: 0, speed: 0, grounded: true }
+}
+
+export function driveCinder(s, input, dt)
+{
+    const target = input.brake ? (input.reverse ? -12 : 0) : input.boost ? 500 / 3.6 : input.drive ? 38 : 0
+    const acceleration = input.brake ? 42 : input.boost ? 44 : input.drive ? 17 : 8
+    s.speed += THREE.MathUtils.clamp(target - s.speed, -acceleration * dt, acceleration * dt)
+    s.heading -= input.steer * Math.sign(s.speed) * Math.min(1, Math.abs(s.speed) / 4) * dt * 1.4
+    const dx = -Math.sin(s.heading) * s.speed * dt, dz = -Math.cos(s.heading) * s.speed * dt
+    s.x += dx
+    s.z += dz
+    const r = Math.hypot(s.x, s.z)
+    if(r > BASIN_RADIUS)
+    {
+        s.x *= BASIN_RADIUS / r
+        s.z *= BASIN_RADIUS / r
+        s.heading = Math.atan2(s.x, s.z)
+        s.speed = 4
+    }
+    const floor = cinderHeight(s.x, s.z) + .68
+    if(s.grounded) {
+        const rise = (floor - s.y) / dt
+        if(rise < s.vy - CINDER_GRAVITY * dt - .12) s.grounded = false
+        else s.vy = rise
+    }
+    s.vy -= CINDER_GRAVITY * dt
+    s.y += s.vy * dt
+    if(s.grounded || s.y <= floor) {
+        s.y = floor
+        if(!s.grounded) s.vy = 0
+        s.grounded = true
+    }
+}
+
+export class CinderSurface
+{
+    constructor()
+    {
+        this.scene = new THREE.Scene()
+        this.scene.background = new THREE.Color('#a87c9b')
+        this.scene.fog = new THREE.FogExp2('#bd8d9d', .0036)
+        this.camera = new THREE.PerspectiveCamera(54, 1, .1, 1500)
+        this.scene.add(new THREE.HemisphereLight('#fff0da', '#9c789e', 2))
+        const sun = new THREE.DirectionalLight('#ffdaac', 2.3)
+        sun.position.set(-80, 55, 16)
+        this.scene.add(sun)
+        this.craft = createHovercraft()
+        this.scene.add(this.craft)
+        this.eye = new THREE.Vector3()
+        this.focus = new THREE.Vector3()
+        this.buildGround()
+        this.buildOutpost()
+        this.reset()
+    }
+
+    buildGround()
+    {
+        const geo = new THREE.PlaneGeometry(680, 680, 208, 208).rotateX(-Math.PI / 2)
+        const pos = geo.attributes.position, colors = []
+        const rust = new THREE.Color('#aa6459'), ochre = new THREE.Color('#e0b48d')
+        const tint = new THREE.Color()
+        for(let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i), z = pos.getZ(i), h = cinderHeight(x, z)
+            pos.setY(i, h)
+            const strata = Math.sin(h * .83 + z * .014 + .9 * Math.sin(x * .1))
+            tint.copy(rust).lerp(ochre, .18 + .6 * THREE.MathUtils.smoothstep(strata, -.9, .8))
+            colors.push(tint.r, tint.g, tint.b)
+        }
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+        geo.computeVertexNormals()
+        this.scene.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true })))
+        // A common mesh for the mesas keeps the skyline cheap on mobile GPUs.
+        const mesas = new THREE.InstancedMesh(new THREE.CylinderGeometry(.56, 1, 1, 7),
+            new THREE.MeshStandardMaterial({ color: '#925c68', flatShading: true }), 65)
+        const o = new THREE.Object3D()
+        for(let i = 0; i < mesas.count; i++) {
+            const a = i * 2.39996, r = 295 + 34 * Math.sin(i * 3.2)
+            const x = Math.cos(a) * r, z = Math.sin(a) * r
+            const height = 17 + 32 * (.5 + .5 * Math.cos(i * 1.3))
+            o.position.set(x, cinderHeight(x, z) + height * .37, z)
+            o.rotation.y = a
+            o.scale.set(18 + i % 23, height, 17 + i % 13)
+            o.updateMatrix()
+            mesas.setMatrixAt(i, o.matrix)
+        }
+        this.scene.add(mesas)
+    }
+
+    buildOutpost()
+    {
+        this.solids = []
+        const basalt = new THREE.MeshStandardMaterial({ color: '#504858', flatShading: true })
+        const shell = new THREE.MeshStandardMaterial({ color: '#c6b8aa', metalness: .28, roughness: .62 })
+        const beacon = new THREE.MeshBasicMaterial({ color: '#a5f2e7' })
+        const place = (geo, material, x, height, z, radius = 0) => {
+            const mesh = new THREE.Mesh(geo, material)
+            mesh.position.set(x, cinderHeight(x, z) + height, z)
+            this.scene.add(mesh)
+            if(radius) this.solids.push({ x, z, radius, top: mesh.position.y + radius, mesh })
+            return mesh
+        }
+        place(new THREE.CylinderGeometry(11, 12, .48, 48), basalt, 0, -.12, 0)
+        const pad = place(new THREE.TorusGeometry(9.8, .18, 8, 64), beacon, 0, .18, 0)
+        pad.rotation.x = Math.PI / 2
+        for(const [x,z,r] of [[-47,-64,6],[-60,-58,4.7],[-52,-78,5]]) {
+            place(new THREE.CylinderGeometry(r, r + .6, 2.4, 12), basalt, x, 1, z, r)
+            const dome = place(new THREE.IcosahedronGeometry(r, 2), shell, x, 1.8, z)
+            dome.scale.y = .74
+            const band = place(new THREE.TorusGeometry(r, .15, 5, 24), beacon, x, 2.1, z)
+            band.rotation.x = Math.PI / 2
+        }
+        place(new THREE.CylinderGeometry(.8, 3.8, 20, 6), basalt, 62, 9.5, -122, 3.8)
+        place(new THREE.OctahedronGeometry(3.2), beacon, 62, 22, -122)
+        for(let i = 1; i < 10; i++) {
+            const x = -6 - i * 3.8, z = -i * 6
+            place(new THREE.CylinderGeometry(.22,.38,1.8,6), shell, x, .85, z)
+            place(new THREE.OctahedronGeometry(.4), beacon, x, 2, z)
+        }
+        const ore = new THREE.MeshStandardMaterial({ color: '#ff935c', emissive: '#e85e27', emissiveIntensity: .63 })
+        this.pods = [[2,-37],[-20,-44],[44,64],[64,84],[55,-103]].map(([x,z]) => {
+            const mesh = place(new THREE.DodecahedronGeometry(1.7), ore, x, 1.15, z)
+            return { x, z, mesh, cooldown: 0 }
+        })
+        this.debris = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.35,0), ore, 24)
+        this.debris.frustumCulled = false
+        this.debris.visible = false
+        this.scene.add(this.debris)
+        this.particle = new THREE.Object3D()
+    }
+
+    reset()
+    {
+        this.state = newSurfaceState()
+        this.hitTime = 0
+        this.burst = null
+        this.debris.visible = false
+        for(const p of this.pods) { p.cooldown = 0; p.mesh.visible = true }
+        this.camera.position.set(0, 7, 15)
+    }
+
+    tick(input, dt)
+    {
+        // Substeps keep small crystals and dome walls solid at full boost.
+        const steps = Math.max(1, Math.ceil(dt * 90))
+        let event = ''
+        for(let i = 0; i < steps; i++) {
+            const s = this.state, prevX = s.x, prevZ = s.z
+            driveCinder(s, input, dt / steps)
+            for(const solid of this.solids) {
+                if(s.y > solid.top + 1 || Math.hypot(s.x - solid.x, s.z - solid.z) > solid.radius + 1.4) continue
+                s.x = prevX; s.z = prevZ; s.speed *= -.3
+                this.hitTime = 3
+            }
+            for(const p of this.pods) {
+                if(p.cooldown || Math.hypot(s.x - p.x, s.z - p.z, s.y - p.mesh.position.y) > 3.5) continue
+                p.cooldown = 15
+                p.mesh.visible = false
+                s.grounded = false
+                s.vy = Math.max(6, s.vy + 4)
+                s.speed *= .65
+                this.hitTime = 3
+                this.burst = { x: p.x, z: p.z, y: p.mesh.position.y, age: 0 }
+                event = 'Volatile ore · Low-gravity blast'
+            }
+        }
+        for(const p of this.pods) {
+            p.cooldown = Math.max(0, p.cooldown - dt)
+            p.mesh.visible = p.cooldown === 0
+        }
+        this.hitTime = Math.max(0, this.hitTime - dt)
+        return event
+    }
+
+    render(renderer, aspect, dt, altitude = 0, braking = false)
+    {
+        const s = this.state
+        const rise = 55 * altitude ** 2
+        this.craft.position.set(s.x, s.y + rise, s.z)
+        this.craft.rotation.y = s.heading
+        this.craft.userData.brakeMaterial.color.set(braking ? '#ff3745' : '#9b1525')
+        for(const lamp of this.craft.userData.blinkers) lamp.visible = this.hitTime > 0 && Math.floor(this.hitTime * 8) % 2 === 0
+        this.eye.set(s.x + 13 * Math.sin(s.heading), s.y + 5.2 + rise, s.z + 13 * Math.cos(s.heading))
+        this.camera.position.lerp(this.eye, altitude ? 1 : 1 - Math.exp(-6 * dt))
+        this.camera.lookAt(this.focus.set(s.x, s.y + 1.2 + rise * .94, s.z))
+        this.camera.aspect = aspect
+        this.camera.updateProjectionMatrix()
+        if(this.burst) {
+            const b = this.burst
+            b.age += dt
+            this.debris.visible = b.age < 2.6
+            for(let i = 0; i < this.debris.count && this.debris.visible; i++) {
+                const a = i * 2.4, t = b.age
+                this.particle.position.set(b.x + Math.cos(a) * t * (4 + i % 4),
+                    b.y + (4 + i % 5) * t - .5 * CINDER_GRAVITY * t * t, b.z + Math.sin(a) * t * (4 + i % 4))
+                this.particle.scale.setScalar(Math.max(.05, 1 - t / 2.6))
+                this.particle.updateMatrix()
+                this.debris.setMatrixAt(i, this.particle.matrix)
+            }
+            this.debris.instanceMatrix.needsUpdate = true
+            if(!this.debris.visible) this.burst = null
+        }
+        renderer.render(this.scene, this.camera)
+    }
+}

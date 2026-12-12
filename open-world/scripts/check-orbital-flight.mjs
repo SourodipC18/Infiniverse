@@ -3,6 +3,16 @@ import { advanceFlight, TRANSFER_LENGTH } from '../sources/Game/World/OrbitalFli
 
 import { debrisField, crossedHazard } from '../sources/Game/World/OrbitalHazards.js'
 
+import { CINDER_GRAVITY, cinderHeight, driveCinder, newSurfaceState } from '../sources/Game/World/CinderSurface.js'
+
+const airborne = { ...newSurfaceState(), y: 8, vy: 5, grounded: false }
+for(let frame = 0; frame < 60; frame++) driveCinder(airborne, { steer: 0 }, 1 / 60)
+assert.ok(Math.abs(airborne.vy - (5 - CINDER_GRAVITY)) < 1e-8)
+assert.ok(airborne.y > 11)
+for(let frame = 0; frame < 600; frame++) driveCinder(airborne, { steer: 0 }, 1 / 60)
+assert.equal(airborne.grounded, true)
+assert.equal(airborne.y, cinderHeight(0, 0) + .68)
+
 const field = debrisField()
 for(const h of field)
 {

@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu'
 import { OrbitalFlight, TRANSFER_LENGTH } from './OrbitalFlight.js'
+import { CinderSurface, BASIN_RADIUS, LANDMARKS } from './CinderSurface.js'
 import { GATEWAYS } from './FrontierLayout.js'
 
 const ASCENT_SECONDS = 4
@@ -42,6 +43,8 @@ export class SpaceTravel
         this.origin = new THREE.Vector3()
         this.startCamera = new THREE.Vector3()
         this.startRotation = new THREE.Quaternion()
+        this.corridorRotation = new THREE.Quaternion()
+        this.attitude = new THREE.Euler(0, 0, 0, 'YXZ')
     }
 
     get active() { return this.mode !== 'home' }
@@ -84,7 +87,19 @@ export class SpaceTravel
             this.mode = 'orbit'
             this.message('Transfer resumed · Shields restored', 'Abort · E')
         }
-        else if(this.mode !== 'descent')
+        else if(this.mode === 'surface')
+        {
+            if(this.atPad()) {
+                this.homeward = true
+                this.mode = 'planetAscent'
+                this.lift = 0
+                this.surface.state.speed = 0
+                this.message('Leaving Cinder Basin', 'Abort · E')
+            }
+        }
+        else if(this.mode === 'planetAscent' || (this.mode === 'orbit' && this.homeward))
+            this.landOnCinder(this.mode === 'orbit')
+        else if(this.mode === 'ascent' || this.mode === 'orbit')
             this.beginDescent()
     }
 
@@ -92,8 +107,10 @@ export class SpaceTravel
     {
         const { world, inputs, physicalVehicle, view } = this.game
         this.gate = gate
+        this.homeward = false
         this.mode = 'ascent'
         this.lift = 0
+        this.landingHeading = gate.heading
         this.previousTime = null
         this.chassis = world.visualVehicle.parts.chassis
         this.origin.copy(this.chassis.position)
@@ -113,6 +130,9 @@ export class SpaceTravel
 
     beginDescent()
     {
+        const fromOrbit = this.mode === 'orbit'
+        if(fromOrbit) this.blendView()
+        this.landingHeading = fromOrbit ? this.gate.heading + Math.PI : this.game.physicalVehicle.yRotation
         this.mode = 'descent'
         this.message('Returning to ' + this.gate.name, '')
     }
@@ -122,7 +142,7 @@ export class SpaceTravel
         const { physicalVehicle, inputs } = this.game
         this.chassis.position.copy(this.origin)
         this.chassis.quaternion.copy(this.originalRotation)
-        physicalVehicle.moveTo(this.origin, this.gate.heading + Math.PI)
+        physicalVehicle.moveTo(this.origin, this.landingHeading)
         physicalVehicle.activate()
         this.mapButton.disabled = false
         this.speedometer.textContent = '0'
@@ -138,6 +158,19 @@ export class SpaceTravel
         const dt = this.previousTime === null ? 0 : Math.min(0.1, (time - this.previousTime) / 1000)
         this.previousTime = time
         this.game.inputs.gamepad.update()
+        if(this.mode === 'ascent' || this.mode === 'descent') {
+            this.drawTransferMap(this.homeward ? 1 : 0)
+            this.mapPlace.textContent = this.gate.name
+            const t = THREE.MathUtils.smoothstep(this.lift, 0, 1)
+            this.mapDistance.textContent = Math.round(62 * t * t) + ' m above launch'
+            const rate = 6 * this.lift * (1 - this.lift) / ASCENT_SECONDS
+            this.speedometer.textContent = String(Math.round(3.6 * Math.hypot(40, 124 * t) * rate))
+        }
+        if(this.mode === 'surface' || this.mode === 'planetLanding' || this.mode === 'planetAscent')
+        {
+            this.surfaceFrame(dt)
+            return
+        }
         if(this.mode === 'descent')
         {
             this.lift = Math.max(0, this.lift - dt / ASCENT_SECONDS)
@@ -146,7 +179,7 @@ export class SpaceTravel
         if(this.mode === 'ascent')
         {
             this.lift = Math.min(1, this.lift + dt / ASCENT_SECONDS)
-            if(this.lift === 1) this.enterOrbit()
+            if(this.lift === 1) { this.renderCorridor(); this.enterOrbit() }
         }
         if(this.mode === 'disabled')
         {
@@ -169,6 +202,7 @@ export class SpaceTravel
         const steer = Number(down('right') || touch.has('right')) - Number(down('left') || touch.has('left'))
         return { steer: steer || inputs.gamepad.joysticks.left.safeX || 0,
             boost: down('boost') || touch.has('boost'), drive: down('forward') || touch.has('drive'),
+            reverse: down('backward') || touch.has('reverse'),
             brake: down('backward') || down('brake') || touch.has('reverse') }
     }
 
@@ -203,7 +237,7 @@ export class SpaceTravel
         ctx.moveTo(start, mid)
         ctx.lineTo(start + span, mid)
         ctx.stroke()
-        for(const [x, r, color] of [[start, 14, '#82af99'], [start + span, 20, '#d39681'], [start + span * progress, 7, '#fff3b7']])
+        for(const [x, r, color] of [[start, 14, '#82af99'], [start + span, 20, '#d39681'], [start + span * (this.homeward ? 1 - progress : progress), 7, '#fff3b7']])
         {
             ctx.fillStyle = color
             ctx.beginPath()
@@ -212,20 +246,110 @@ export class SpaceTravel
         }
         this.mapPlace.textContent = 'Orbital transfer'
         this.mapDistance.hidden = false
-        this.mapDistance.textContent = ((1 - progress) * TRANSFER_LENGTH / 1000).toFixed(2) + ' km to orbit'
+        this.mapDistance.textContent = ((1 - progress) * TRANSFER_LENGTH / 1000).toFixed(2) + ' km to ' + (this.homeward ? this.gate.name : 'Cinder')
     }
 
     arrive()
     {
-        this.beginDescent()
+        if(this.homeward) this.beginDescent()
+        else this.landOnCinder(true)
+    }
+
+    landOnCinder(fromOrbit)
+    {
+        this.surface ??= new CinderSurface()
+        if(fromOrbit) {
+            this.blendView()
+            this.surface.reset()
+            this.lift = 1
+        }
+        this.mode = 'planetLanding'
+        this.message('Descending to Cinder Basin', '')
+    }
+
+    atPad()
+    {
+        const s = this.surface.state
+        return Math.hypot(s.x, s.z) < 11 && Math.abs(s.speed) < 5 && s.grounded
+    }
+
+    surfaceFrame(dt)
+    {
+        const input = this.controls()
+        let status
+        if(this.mode === 'surface')
+        {
+            status = this.surface.tick(input, dt)
+            if(status) { this.surfaceNotice = status; this.noticeUntil = this.previousTime + 2200 }
+            this.message(this.atPad() ? 'Cinder Basin · Return pad' : this.previousTime < this.noticeUntil
+                ? this.surfaceNotice : 'Cinder Basin · Follow the lamps to the survey domes', this.atPad() ? 'Launch home · E' : '')
+        }
+        else if(this.mode === 'planetLanding')
+        {
+            this.lift = Math.max(0, this.lift - dt / ASCENT_SECONDS)
+            if(!this.lift) this.mode = 'surface'
+        }
+        else this.lift = Math.min(1, this.lift + dt / ASCENT_SECONDS)
+        this.surface.render(this.game.rendering.renderer, this.game.viewport.ratio, dt, this.lift, input.brake)
+        this.speedometer.textContent = String(Math.round(Math.abs(this.surface.state.speed) * 3.6))
+        this.drawSurfaceMap()
+        if(this.mode === 'planetAscent' && this.lift === 1) this.enterOrbit()
+    }
+
+    drawSurfaceMap()
+    {
+        const ctx = this.map, size = ctx.canvas.width, mid = size / 2, scale = mid / BASIN_RADIUS
+        const s = this.surface.state
+        ctx.fillStyle = '#382c3b'
+        ctx.fillRect(0, 0, size, size)
+        ctx.strokeStyle = '#986d79'
+        ctx.beginPath()
+        ctx.arc(mid, mid, mid - 1, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.font = '15px sans-serif'
+        for(const place of LANDMARKS)
+        {
+            const x = mid + place.x * scale, y = mid + place.z * scale
+            ctx.fillStyle = place.color
+            ctx.fillRect(x - 3, y - 3, 6, 6)
+            ctx.fillText(place.name, x + 7, y + 4)
+        }
+        ctx.save()
+        ctx.translate(mid + s.x * scale, mid + s.z * scale)
+        ctx.rotate(-s.heading)
+        ctx.fillStyle = '#fff3b7'
+        ctx.beginPath()
+        ctx.moveTo(0, -9); ctx.lineTo(5, 6); ctx.lineTo(-5, 6); ctx.closePath(); ctx.fill()
+        ctx.restore()
+        this.mapPlace.textContent = 'Cinder Basin'
+        this.mapDistance.hidden = false
+        this.mapDistance.textContent = Math.round(Math.hypot(s.x, s.z)) + ' m to return pad'
+    }
+
+    // Keep the outgoing camera view visible over the first frames in the next local coordinate system.
+    blendView()
+    {
+        if(!this.blend) {
+            this.blend = document.createElement('canvas')
+            this.blend.className = 'orbital-blend'
+            this.game.canvasElement.after(this.blend)
+        }
+        const src = this.game.canvasElement
+        this.blend.width = Math.min(960, src.width)
+        this.blend.height = Math.round(src.height * this.blend.width / src.width)
+        this.blend.getContext('2d').drawImage(src, 0, 0, this.blend.width, this.blend.height)
+        this.fade?.cancel()
+        this.fade = this.blend.animate([{opacity: 1}, {opacity: 0}], { duration: 650, easing: 'ease-out' })
     }
 
     enterOrbit()
     {
+        this.blendView()
         this.mode = 'orbit'
         this.flight ??= new OrbitalFlight()
+        this.flight.homeward = this.homeward
         this.flight.start()
-        this.message('Orbital transfer · Steer, brake or boost', 'Abort · E')
+        this.message((this.homeward ? this.gate.name : 'Cinder Basin') + ' · Steer clear of debris', 'Abort · E')
     }
 
     renderCorridor()
@@ -237,8 +361,11 @@ export class SpaceTravel
         this.focus.z += tz * 40 * t
         this.focus.y += 62 * t * t
         this.chassis.position.copy(this.focus)
-        this.chassis.rotation.y = this.gate.heading
-        this.chassis.rotation.z = t * 0.28
+        this.corridorRotation.setFromEuler(this.attitude.set(0, this.gate.heading, t * .28))
+        if(this.mode === 'descent')
+            this.chassis.quaternion.setFromEuler(this.attitude.set(0, this.landingHeading, 0))
+        else this.chassis.quaternion.copy(this.originalRotation)
+        this.chassis.quaternion.slerp(this.corridorRotation, t)
         this.eye.copy(this.focus)
         this.eye.x -= tx * 13
         this.eye.z -= tz * 13
