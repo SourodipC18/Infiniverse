@@ -1,3 +1,4 @@
+import { SpaceTravel } from './World/SpaceTravel.js'
 import * as THREE from 'three/webgpu'
 
 import { Debug } from './Debug.js'
@@ -197,6 +198,7 @@ export class Game
         this.title = new Title()
         // this.monitoring = new Monitoring()
         this.world.step(1)
+        this.spaceTravel = new SpaceTravel(this)
         this.overlay = new Overlay()
 
         // Pre-render if quality high

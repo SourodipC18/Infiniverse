@@ -1,0 +1,32 @@
+.orbital-panel
+    position absolute
+    top calc(env(safe-area-inset-top, 0px) + 15px)
+    left 50%
+    transform translateX(-50%)
+    z-index 12
+    max-width 70vw
+    padding 7px 12px
+    background #211d30ed
+    color #fff2df
+    border 1px solid #9687a3
+    border-radius 8px
+    text-align center
+    font 700 14px/1.35 Nunito, sans-serif
+
+    button
+        margin 3px 6px
+        color #211c29
+        background #f4d299
+        border-radius 4px
+        padding 4px 10px
+        cursor pointer
+
+.input-filter-orbital
+    .js-menu-trigger, .js-map-trigger, .js-touch-buttons
+        display none
+
+@media (max-width: 650px)
+    .orbital-panel
+        top 62px
+        width max-content
+        max-width 90vw

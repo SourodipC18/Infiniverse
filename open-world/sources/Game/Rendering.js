@@ -65,7 +65,12 @@ export class Rendering
         }
 
         // Make the renderer control the ticker
-        this.renderer.setAnimationLoop((elapsedTime) => { this.game.ticker.update(elapsedTime) })
+        this.renderer.setAnimationLoop(elapsedTime => {
+            if(this.game.spaceTravel?.active)
+                this.game.spaceTravel.frame(elapsedTime)
+            else
+                this.game.ticker.update(elapsedTime)
+        })
 
         return this.renderer
             .init()
