@@ -1,5 +1,5 @@
 import { DESTINATIONS, destinationAt, nearestRoad } from './FrontierLayout.js'
-import { drawPlayerMarker, drawRoadNetwork } from './HighwayMap.js'
+import { drawPlayerMarker, drawRoadNetwork, drawSpeedPadMarkers } from './HighwayMap.js'
 
 const SIZE = 352
 const CENTER = SIZE / 2
@@ -55,6 +55,7 @@ export class MiniMap
         context.fillStyle = '#524553'
         context.fillRect(originX - hub / 2, originZ - hub / 2, hub, hub)
         drawRoadNetwork(context, originX, originZ, scale, 1.6)
+        drawSpeedPadMarkers(context, originX, originZ, scale)
 
         context.fillStyle = '#ffe2a2'
         for(const { x, z } of DESTINATIONS)

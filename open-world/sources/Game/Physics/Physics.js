@@ -32,12 +32,15 @@ export class Physics
         this.groups = {
             all: 0b0000000000000001,
             object:  0b0000000000000010,
-            bumper:  0b0000000000000100
+            bumper:  0b0000000000000100,
+            ground:  0b0000000000001000,
+            stuntDebris: 0b0000000000010000
         }
         this.categories = {
-            floor: (this.groups.all) << 16 | (this.groups.all),
+            floor: (this.groups.all | this.groups.ground) << 16 | (this.groups.all | this.groups.stuntDebris),
             object: (this.groups.all | this.groups.object) << 16 | (this.groups.all | this.groups.bumper),
             bumper: (this.groups.bumper) << 16 | this.groups.object,
+            stuntDebris: this.groups.stuntDebris << 16 | this.groups.ground,
         }
         this.frictionRules = {
             average: this.game.RAPIER.CoefficientCombineRule.Average,
@@ -294,9 +297,15 @@ export class Physics
     stepVehicle(delta)
     {
         this.world.timestep = delta
-        this.game.physicalVehicle.updatePrePhysics(delta)
-        this.chassisImpactVelocity.copy(this.game.physicalVehicle.chassis.physical.body.linvel())
+        const vehicle = this.game.physicalVehicle
+        const body = vehicle.chassis.physical.body
+        const speedPads = this.game.world?.floor?.streamedTerrain?.frontier.speedPads
+        const padStart = speedPads?.loaded.size ? body.translation() : null
+        vehicle.updatePrePhysics(delta)
+        this.chassisImpactVelocity.copy(body.linvel())
         this.world.step(this.eventQueue)
+        if(padStart)
+            speedPads.launch(vehicle, padStart)
 
         // // Works but not handy
         // this.eventQueue.drainCollisionEvents((handle1, handle2, started) =>
@@ -348,5 +357,6 @@ export class Physics
                     callback2(force, bodyPosition, body1, this.chassisImpactVelocity, normal)
             }
         })
+        this.game.world?.breakableScenery?.resolveBarrierImpacts()
     }
 }

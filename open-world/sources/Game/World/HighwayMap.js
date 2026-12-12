@@ -1,4 +1,4 @@
-import { DESTINATIONS, HIGHWAYS, HIGHWAY_LENGTH, RIDGE_LAYOUT, ROADSIDE_FRONTAGES, SIDE_ROADS, SOUTH_FIELDS, SOUTH_FIELD_LAYOUT, WEST_QUARRY, nearestRoad, pointAlongRoad } from './FrontierLayout.js'
+import { DESTINATIONS, HIGHWAYS, HIGHWAY_LENGTH, RIDGE_LAYOUT, ROADSIDE_FRONTAGES, SIDE_ROADS, SOUTH_FIELDS, SOUTH_FIELD_LAYOUT, SPEED_PADS, SPEED_PAD_KMH, WEST_QUARRY, nearestRoad, pointAlongRoad } from './FrontierLayout.js'
 
 const MAP_SIZE = 640
 const SCALE = 0.105
@@ -54,6 +54,33 @@ export function drawPlayerMarker(context, x, y, forward, size = 1)
     context.restore()
 }
 
+export function drawSpeedPadMarkers(context, originX, originZ, scale, label = false)
+{
+    context.save()
+    context.fillStyle = '#9decff'
+    context.font = '700 11px sans-serif'
+    context.textAlign = 'left'
+    for(const { x, z, tx, tz } of SPEED_PADS)
+    {
+        const px = originX + x * scale
+        const py = originZ + z * scale
+        context.save()
+        context.translate(px, py)
+        context.rotate(Math.atan2(tz, tx))
+        context.beginPath()
+        context.moveTo(6, 0)
+        context.lineTo(-4, 4)
+        context.lineTo(-2, 0)
+        context.lineTo(-4, -4)
+        context.closePath()
+        context.fill()
+        context.restore()
+        if(label)
+            context.fillText(`${SPEED_PAD_KMH} km/h pad`, px + 9, py - 7)
+    }
+    context.restore()
+}
+
 export class HighwayMap
 {
     constructor(container)
@@ -62,7 +89,7 @@ export class HighwayMap
         this.canvas.className = 'highway-map'
         this.canvas.width = this.canvas.height = MAP_SIZE
         this.canvas.setAttribute('role', 'img')
-        this.canvas.setAttribute('aria-label', 'Four highways extend 2 km from the island hub, with back roads joining them.')
+        this.canvas.setAttribute('aria-label', 'Four highways link the island hub to signed destinations. West Quarry and South Field highways have outbound 500 km/h speed pads.')
         this.context = this.canvas.getContext('2d')
         container.prepend(this.canvas)
 
@@ -98,6 +125,7 @@ export class HighwayMap
         context.lineTo(CENTER + (SOUTH_FIELDS.x + canal.maxX) * SCALE, canalZ)
         context.stroke()
         drawRoadNetwork(context, CENTER, CENTER, SCALE)
+        drawSpeedPadMarkers(context, CENTER, CENTER, SCALE, true)
 
         context.fillStyle = '#f6eade'
         context.fillRect(CENTER - 5, CENTER - 5, 10, 10)

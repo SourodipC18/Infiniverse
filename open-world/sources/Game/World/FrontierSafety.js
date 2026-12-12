@@ -1,4 +1,4 @@
-import { DESTINATIONS, GARDEN_LAYOUT, VILLAGE_SQUARE } from './FrontierLayout.js'
+import { DESTINATIONS, GARDEN_LAYOUT, VILLAGE_SQUARE, stuntPathDistance } from './FrontierLayout.js'
 
 // Areas where people stop to watch. These sit outside the competition lanes.
 const SPECTATOR_AREAS = {
@@ -74,6 +74,8 @@ export class FrontierSafety
 
     blocksLane(x, z, margin = 0)
     {
+        if(stuntPathDistance(x, z) <= margin)
+            return true
         for(const site of this.sites)
         {
             if(site.activityLanes?.some(zone => laneDistance(zone, x, z) <= margin))

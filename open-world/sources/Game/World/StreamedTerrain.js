@@ -3,7 +3,7 @@ import { positionWorld } from 'three/tsl'
 import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'
 
 import { Frontier, roadDistance, terrainRandom } from './Frontier.js'
-import { districtPathDistance, DESTINATIONS, QUARRY_LAYOUT, RIDGE_LAYOUT, ROADSIDE_PULLOUTS, SOUTH_FIELDS, SOUTH_FIELD_LAYOUT, WEST_QUARRY, HIGHWAY_HALF_WIDTH, destinationAt, frontageAccessDistance, gardenBedDistance, highwayWidthAt, nearestRoad, quarryCutDistance, quarryRoadHeight, routeDistance, southFieldBedDistance, villageRoadBlend } from './FrontierLayout.js'
+import { districtPathDistance, DESTINATIONS, QUARRY_LAYOUT, RIDGE_LAYOUT, ROADSIDE_PULLOUTS, SOUTH_FIELDS, SOUTH_FIELD_LAYOUT, WEST_QUARRY, HIGHWAY_HALF_WIDTH, STUNT_COURSES, destinationAt, frontageAccessDistance, gardenBedDistance, highwayWidthAt, nearestRoad, quarryCutDistance, quarryRoadHeight, routeDistance, southFieldBedDistance, stuntHeight, stuntPathDistance, villageRoadBlend } from './FrontierLayout.js'
 import { SURFACE_GRID_SIZE, SURFACE_CELL_SIZE, SURFACE_MIN_HEIGHT, SURFACE_HEIGHT_RANGE } from '../Terrain.js'
 import { wildlifeGrassFactor } from './FrontierWildlife.js'
 
@@ -141,7 +141,7 @@ export class StreamedTerrain
             if(grade !== null)
                 graded = THREE.MathUtils.lerp(grade, graded, smooth((distance - 4.2) / 9))
         }
-        if(site && site.id !== 'ridge' && site.id !== 'fields' && site.id !== 'quarry')
+        if(site && !STUNT_COURSES[site.id] && site.id !== 'ridge' && site.id !== 'fields' && site.id !== 'quarry')
         {
             const distance = Math.hypot(x - site.x, z - site.z)
             graded = THREE.MathUtils.lerp(0.23, graded, smooth((distance - site.radius + 2) / 6))
@@ -157,6 +157,7 @@ export class StreamedTerrain
                 graded += 0.82 * (1 - smooth(knoll / 8))
             }
         }
+        graded = stuntHeight(x, z, graded)
         if(outsideDistance >= SHORE_WIDTH)
             return graded
 
@@ -204,7 +205,8 @@ export class StreamedTerrain
                         const offset = (wrap(row) * SURFACE_GRID_SIZE + wrap(column)) * 4
                         const site = destinationAt(worldX, worldZ, 3)
                         const districtPath = site ? districtPathDistance(site, worldX, worldZ) : Infinity
-                        let path = Math.min(roadDistance(worldX, worldZ), districtPath, frontageAccessDistance(worldX, worldZ))
+                        const stuntPath = stuntPathDistance(worldX, worldZ)
+                        let path = Math.min(roadDistance(worldX, worldZ), districtPath, frontageAccessDistance(worldX, worldZ), stuntPath)
                         for(const pullout of ROADSIDE_PULLOUTS)
                             path = Math.min(path, Math.max(0, Math.hypot(worldX - pullout.x, worldZ - pullout.z) - 3.2))
                         const highwayDistance = nearestRoad(worldX, worldZ, true)?.distance ?? Infinity
@@ -223,7 +225,8 @@ export class StreamedTerrain
                         // Low values are gravel, the middle range is stone, and the upper range is sealed road.
                         const gravelLanes = site?.id === 'ridge' || site?.id === 'fields' || quarry
                         const stoneCourts = gravelLanes ? 0.54 * (1 - smooth((districtPath - 1.9 - edge) / 2.15)) : 0
-                        const local = Math.max(verge * 0.27, sidePath * (site && !gravelLanes ? 0.54 : 0.31), stoneCourts)
+                        const dirtCourse = 0.4 * (1 - smooth((stuntPath - edge) / 2))
+                        const local = Math.max(verge * 0.27, sidePath * (site && !gravelLanes ? 0.54 : 0.31), stoneCourts, dirtCourse)
                         const paved = THREE.MathUtils.lerp(local, THREE.MathUtils.lerp(0.96, 0.54, village), carriageway)
                         samples[offset] = Math.round(255 * dry * paved)
                         const cropDistance = site?.id === 'fields' ? southFieldBedDistance(worldX, worldZ)
@@ -317,6 +320,7 @@ export class StreamedTerrain
                 this.game.physics.removePhysical(chunk.frontier.roadside)
             this.frontier.removeBreakables(chunk.frontier.group)
             chunk.frontier.disposeRoadFurniture()
+            chunk.frontier.disposeSpeedPads()
             chunk.frontier.group.removeFromParent()
             for(const mesh of chunk.frontier.group.children)
             {

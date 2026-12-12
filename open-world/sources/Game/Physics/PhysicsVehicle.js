@@ -132,6 +132,32 @@ export class PhysicsVehicle
         body.setAngvel(spin, true)
     }
 
+    steadyBarrierImpact(incoming, panelRotation)
+    {
+        const axis = new THREE.Vector3(1, 0, 0).applyQuaternion(panelRotation)
+        const approach = incoming.dot(axis)
+        if(Math.abs(approach) < incoming.length() * 0.9)
+            return
+
+        const body = this.chassis.physical.body
+        const forward = incoming.clone().normalize()
+        const velocity = new THREE.Vector3().copy(body.linvel())
+        const vertical = velocity.y
+        velocity.y = 0
+        const carry = THREE.MathUtils.clamp(velocity.dot(forward), incoming.length() * 0.53, incoming.length() * 0.86)
+        velocity.addScaledVector(forward, -velocity.dot(forward)).multiplyScalar(0.20).addScaledVector(forward, carry)
+        velocity.y = vertical
+        body.setLinvel(velocity, true)
+
+        const rotation = new THREE.Quaternion().copy(body.rotation())
+        const facing = new THREE.Vector3(1, 0, 0).applyQuaternion(rotation)
+        const yaw = Math.atan2(-forward.z, forward.x) - Math.atan2(-facing.z, facing.x)
+        rotation.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw))
+        body.setRotation(rotation, true)
+        const spin = new THREE.Vector3().copy(body.angvel()).multiplyScalar(0.2)
+        body.setAngvel(spin, true)
+    }
+
     setWheels()
     {
         // Setup

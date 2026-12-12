@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import * as THREE from 'three/webgpu'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { SERVICE_ROUTES, serviceCurve } from '../sources/Game/World/FrontierTraffic.js'
-import { DESTINATIONS, DRIVING_ROUTES, GARDEN_LAYOUT, HARBOR_CROSSINGS, HIGHWAYS, QUARRY_LAYOUT, RIDGE_LAYOUT, ROADSIDE_FRONTAGES, SIDE_ROADS, SOUTH_FIELD_LAYOUT, activityPathDistance, gardenBedDistance, nearestRoad, pointAlongRoad, southFieldBedDistance } from '../sources/Game/World/FrontierLayout.js'
+import { DESTINATIONS, DRIVING_ROUTES, GARDEN_LAYOUT, HARBOR_CROSSINGS, HIGHWAYS, QUARRY_LAYOUT, RIDGE_LAYOUT, ROADSIDE_FRONTAGES, SIDE_ROADS, SOUTH_FIELD_LAYOUT, SPEED_PADS, STUNT_COURSES, activityPathDistance, gardenBedDistance, nearestRoad, pointAlongRoad, southFieldBedDistance, stuntPoint } from '../sources/Game/World/FrontierLayout.js'
+import { SpeedPads, crossesSpeedPad } from '../sources/Game/World/SpeedPads.js'
 globalThis.ProgressEvent = class { constructor(type, fields) { Object.assign(this, { type }, fields) } }
 const root = new URL('../', import.meta.url)
 async function loadGeometry(path) {
@@ -27,11 +28,16 @@ const activitySource = await fs.readFile(new URL('sources/Game/World/FrontierAct
 const ip='const InteractivePoints = { ALIGN_LEFT: 0, STATE_CONCEALED: 0 }'
 const activity=activitySource.replace("import { InteractivePoints } from '../InteractivePoints.js'",ip).replace("from 'three/webgpu'",`from '${import.meta.resolve('three/webgpu')}'`).replace("from './FrontierLayout.js'",`from '${new URL('sources/Game/World/FrontierLayout.js',root)}'`)
 const activityUrl='data:text/javascript;base64,'+Buffer.from(activity).toString('base64')
+const breakablesUrl = await moduleUrl('sources/Game/World/BreakableScenery.js', {
+ "import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'": 'class MeshDefaultMaterial extends THREE.MeshBasicMaterial { constructor(){ super() } }'
+})
+const { BreakableScenery } = await import(breakablesUrl)
 const {FrontierSites}=await moduleFrom('sources/Game/World/FrontierSites.js',{
  "import fontData from '../../data/fonts/helvetiker-bold.json'": `const fontData = ${await fs.readFile(new URL('sources/data/fonts/helvetiker-bold.json',root),'utf8')}`,
  "import { InteractivePoints } from '../InteractivePoints.js'":ip,
  "import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'":"class MeshDefaultMaterial extends THREE.MeshBasicMaterial { constructor() { super() } }",
- "import { FrontierActivities } from './FrontierActivities.js'":`import { FrontierActivities } from '${activityUrl}'`
+ "import { FrontierActivities } from './FrontierActivities.js'":`import { FrontierActivities } from '${activityUrl}'`,
+ "from './BreakableScenery.js'": `from '${breakablesUrl}'`
 })
 const frontierUrl=await moduleUrl('sources/Game/World/Frontier.js',{
  "import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'": '',
@@ -42,11 +48,18 @@ const frontierUrl=await moduleUrl('sources/Game/World/Frontier.js',{
 const {Frontier}=await import(frontierUrl)
 const ui={hidden:true,addEventListener(){},querySelector(){return {...this}}}
 const points=new Set(),bodies=new Set()
-const game={resources:{areasModel:await loadGeometry('static/areas/areas.glb'),sceneryModel:await loadGeometry('static/scenery/scenery.glb'),floorSlabsTexture:new THREE.Texture()},
+const game={scene:new THREE.Scene(),resources:{areasModel:await loadGeometry('static/areas/areas.glb'),sceneryModel:await loadGeometry('static/scenery/scenery.glb'),floorSlabsTexture:new THREE.Texture()},
  materials:{updateObject(){}},world:{},domElement:{querySelector(){return ui}},inputs:{events:{on(){}},filters:new Set(['wandering']),interactiveButtons:{addItems(){},removeItems(){}}},
  interactivePoints:{create(...args){const p={args};points.add(p);return p},remove(p){points.delete(p)}},
- physics:{getPhysical(d){bodies.add(d);return d},removePhysical(d){bodies.delete(d)}},RAPIER:{TriMeshFlags:{FIX_INTERNAL_EDGES:0}},ticker:{elapsed:0,deltaScaled:1/60,delta:1/60},physicalVehicle:{moveTo(){}},
+ physics:{getPhysical(d){
+  d.body = { userData: {}, enabled: true, setEnabled(value){ this.enabled = value }, setLinvel(){}, setAngvel(){},
+   translation: () => d.position, rotation: () => d.rotation }
+  bodies.add(d)
+  return d
+ },removePhysical(d){bodies.delete(d)}},RAPIER:{TriMeshFlags:{FIX_INTERNAL_EDGES:0}},ticker:{elapsed:0,deltaScaled:1/60,delta:1/60,events:{on(){}}},
+ physicalVehicle:{moveTo(){},steadyBarrierImpact(){},wheels:{inContactCount:4},chassis:{physical:{body:{handle:0, linvel: () => ({ x: 0, z: 0 })}}}},
 }
+game.world.breakableScenery = new BreakableScenery(game)
 const cube=new THREE.BoxGeometry(1,1,1),mat=new THREE.MeshBasicMaterial()
 const frontier={game,registerTrees(){},vegetation:Array.from({length:3},()=>Array.from({length:4},()=>[cube,mat])),placeProp(group,n,x,y,z,angle=0){const m=new THREE.Mesh(cube,mat);m.position.set(x,y+(n==='fences'?1.04:0),z);m.rotation.y=angle;group.add(m);return m},fenceColliders:Frontier.prototype.fenceColliders,warningRing(p){const m=new THREE.Mesh(cube,mat);m.position.copy(p);return m},createHazard(group,p){return {mesh:this.placeProp(group,'crate',p.x,p.y,p.z),marker:new THREE.Object3D(),spent:false,delay:null}}}
 for(const name of ['poleLights','fences','benches','lanterns']) game.world[name]={instancedGroup:{}}
@@ -60,6 +73,7 @@ game.world.fences.colliders=[{
 }]
 const sites=new FrontierSites(game,frontier)
 const scenery = Object.assign(Object.create(Frontier.prototype), { game, sites })
+scenery.speedPads = new SpeedPads(game, sites.activities)
 game.player = { position: new THREE.Vector3() }
 game.world.explosiveCrates = { playExplosionSound() {} }
 let blasts = 0
@@ -320,7 +334,7 @@ for(const definition of DESTINATIONS) {
   assert.equal(blasts, 6, 'The abandoned chain must disarm before returning to free roam')
   console.log('Cherry Gardens roads clear structures and trunks. Both crate chains complete and retry rearms six crates.')
  }
- if(site.gates.length) {
+ if(site.gates.length && !STUNT_COURSES[definition.id]) {
   const { population, activities, safety } = sites
   for(const gate of site.gates)
    assert.ok(safety.blocksMeteor(gate.position.x, gate.position.z), 'Gate lanes must be protected')
@@ -352,6 +366,52 @@ for(const definition of DESTINATIONS) {
   assert.equal(activities.active, null)
   assert.equal(activities.resultSite, site)
   assert.ok(site.gates.every(gate => !gate.marker.visible))
+ }
+ if(STUNT_COURSES[definition.id]) {
+  const { activities, safety } = sites
+  for(const gate of site.gates) assert.ok(safety.blocksMeteor(gate.position.x, gate.position.z))
+  activities.start(site)
+  for(const gate of site.gates) {
+   const index = activities.active.index
+   const pass = height => {
+    activities.previous.copy(gate.position)
+    activities.update(gate.position.clone().setY(height))
+   }
+   if(Number.isFinite(gate.height)) {
+    game.physicalVehicle.wheels.inContactCount = 4
+    pass(gate.height + 0.1)
+    assert.equal(activities.active.index, index, 'A grounded pass cannot tick an aerial gate')
+    game.physicalVehicle.wheels.inContactCount = 0
+    pass(gate.height - 0.1)
+    assert.equal(activities.active.index, index, 'A low pass cannot tick an aerial gate')
+   }
+   if(gate.landing) {
+    game.physicalVehicle.wheels.inContactCount = 0
+    pass(gate.position.y + 1.5)
+    assert.equal(activities.active.index, index, 'The final Ridge Drop gate requires a landing')
+   }
+   if(gate.barrier) {
+    const item = gate.barrier
+    pass(1.6)
+    assert.equal(activities.active.index, index, 'A bypass cannot tick a break-through gate')
+    const hit = (speed, force) => {
+     item.intact.onCollision(force, null, game.physicalVehicle.chassis.physical.body, { x: speed, z: 0 }, { x: 1, z: 0 })
+     game.world.breakableScenery.resolveBarrierImpacts()
+    }
+    hit(4, 20)
+    assert.ok(item.cracked && item.intact.body.enabled && !item.broken)
+    hit(9, 40)
+    assert.ok(item.broken && !item.intact.body.enabled && item.pieces.length === 6)
+   }
+   game.physicalVehicle.wheels.inContactCount = gate.airborne ? 0 : 4
+   pass(Math.max(1.6, gate.height + 0.1))
+  }
+  assert.equal(activities.active, null)
+  assert.equal(activities.resultSite, site)
+  activities.start(site)
+  assert.ok(site.barriers.every(({ broken, intact, pieces }) => !broken && intact.body.enabled && !pieces.length))
+  sites.onRespawn()
+  assert.equal(activities.active, null)
  }
  sites.unload(site);assert.equal(points.size,0);assert.equal(bodies.size,0);assert.equal(sites.loadedSites.size,0)
 }
@@ -581,6 +641,8 @@ move(9000, 9000)
 console.log('PASS: boost lookahead, in-view group retention, distant update cadence, and touch budget')
 
 for(const { id, x, z } of DESTINATIONS) {
+ if(STUNT_COURSES[id])
+  continue
  move(x, z)
  const groups = sites.population.districts.get(id).groups.filter(group => group.routines)
  assert.ok(groups.length, `${id} must have resident routines`)
@@ -699,4 +761,50 @@ assert.equal(roadGroups.size,terrain.chunks.size)
 for(const { mesh } of terrain.chunks.values()) assert.ok(mesh.parent===game.scene)
 for(const frontage of ROADSIDE_FRONTAGES)
  assert.ok(nearestRoad(frontage.x,frontage.z).distance>8,'Frontage must remain beyond the road shoulder')
-console.log('PASS: all eight streamed districts load at their edges, unload and restore exactly once on return')
+console.log('PASS: all streamed districts load at their edges, unload and restore exactly once on return')
+
+for(const course of Object.values(STUNT_COURSES)) {
+ const elevation = station => terrain.triangleHeightAt(...stuntPoint(course.site, station))
+ assert.ok(elevation(20 + (course.site.id === 'meadow-dirt' ? 12 : 0)) > elevation(43) + 1.18, 'The launch crest must rise above the landing')
+ for(let station = 1; station < course.profile.at(-1)[0] - 4; station++) {
+  assert.ok(Math.abs(elevation(station) - elevation(station - 1)) < 0.75, 'The jump line must stay continuous')
+ }
+}
+for(const pad of SPEED_PADS) {
+ move(pad.x, pad.z)
+ assert.equal(scenery.speedPads.loaded.size, 1)
+ const [loaded] = scenery.speedPads.loaded
+ const at = (along, across, height) => ({ x: pad.x + pad.tx * along - pad.tz * across,
+  y: loaded.y + height, z: pad.z + pad.tz * along + pad.tx * across })
+ const previous = at(-3, 0, 0.85)
+ const current = at(3, 0, 0.85)
+ for(let distance = 10; distance <= 200; distance += 10) {
+  const { x, z } = at(distance, 0, 0.85)
+  const runout = nearestRoad(x, z, true)
+  assert.ok(runout.road === pad.road && runout.distance < 4, 'A boost pad needs a clear highway runout')
+ }
+ assert.ok(crossesSpeedPad(loaded, previous, current), 'A fast crossing must hit the pad once')
+ assert.ok(!crossesSpeedPad(loaded, current, previous), 'Inbound travel cannot fire the outbound pad')
+ assert.ok(!crossesSpeedPad(loaded, at(-3, 3, 0.85), at(3, 3, 0.85)))
+ assert.ok(!crossesSpeedPad(loaded, at(-3, 0, 4), at(3, 0, 4)))
+ const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-pad.tz, pad.tx))
+ let result
+ const body = { translation: () => current, linvel: () => ({ x: pad.tx * 10, y: 0, z: pad.tz * 10 }),
+  rotation: () => rotation, angvel: () => ({ x: 0, z: 0 }), isEnabled: () => true,
+  setRotation(){}, setAngvel(){}, setLinvel(value){ result = value } }
+ const vehicle = { chassis: { physical: { body } }, controller: { wheelIsInContact: () => true } }
+ game.player.braking = 1
+ scenery.speedPads.launch(vehicle, previous)
+ assert.equal(result, undefined, 'Braking opts out of the launch')
+ game.player.braking = 0
+ vehicle.controller.wheelIsInContact = () => false
+ scenery.speedPads.launch(vehicle, previous)
+ assert.equal(result, undefined, 'An airborne pass does not launch')
+ vehicle.controller.wheelIsInContact = () => true
+ scenery.speedPads.launch(vehicle, previous)
+ assert.ok(Math.abs(Math.hypot(result.x, result.z) * 3.6 - 500) < 1e-8)
+ assert.ok(Math.abs(result.x * pad.tz - result.z * pad.tx) < 1e-8)
+ move(9000, 9000)
+ assert.equal(scenery.speedPads.loaded.size, 0)
+}
+console.log('PASS: both dirt courses, aerial gates, two-stage physical barriers, retry and respawn, and both directional 500 km/h pads')

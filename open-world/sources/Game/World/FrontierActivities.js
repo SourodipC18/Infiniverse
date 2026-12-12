@@ -70,6 +70,8 @@ export class FrontierActivities
             this.stop('')
         const { definition, start } = site
         this.disarmPending(site.freeHazards)
+        for(const item of site.barriers ?? [])
+            this.game.world.breakableScenery.resetItem(item)
         for(const hazard of site.hazards)
         {
             hazard.spent = false
@@ -127,7 +129,10 @@ export class FrontierActivities
         if(!run)
         {
             if(this.game.ticker.elapsed > this.visibleUntil)
+            {
                 this.panel.hidden = true
+                this.resultSite = null
+            }
             this.previous.copy(position)
             return
         }
@@ -152,7 +157,9 @@ export class FrontierActivities
         else
         {
             const gate = gates[run.index]
-            if(gate && passedGate(this.previous, position, gate.position, gate.radius, gate.height))
+            const contacts = this.game.physicalVehicle.wheels?.inContactCount
+            if(gate && (!gate.barrier || gate.barrier.broken) && (!gate.airborne || contacts === 0)
+                && (!gate.landing || contacts > 0) && passedGate(this.previous, position, gate.position, gate.radius, gate.height))
             {
                 gate.marker.visible = false
                 run.index++
@@ -172,8 +179,10 @@ export class FrontierActivities
             {
                 const remaining = Math.ceil(run.limit - run.time)
                 const objective = hazards.length ? 'Crates' : 'Gates'
-                const jump = gates[run.index]?.height > -Infinity ? ' · Take the ramp' : ''
-                this.text.textContent = `${objective} ${run.index}/${total} · ${remaining}s left${jump}`
+                const next = gates[run.index]
+                const hint = next?.barrier && !next.barrier.broken ? ' · Break through the barrier'
+                    : next?.height > -Infinity ? ' · Jump the crest' : next?.landing ? ' · Land at the finish' : ''
+                this.text.textContent = `${objective} ${run.index}/${total} · ${remaining}s left${hint}`
             }
         }
         this.previous.copy(position)

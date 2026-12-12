@@ -3,6 +3,25 @@ const GARDEN_WEST_GATE = [-23, 18]
 
 export const SOUTH_FIELDS = { id: 'fields', name: 'South Field Market', x: 158, z: 791, radius: 88, start: [6, -35], heading: -Math.PI / 2 }
 export const WEST_QUARRY = { id: 'quarry', name: 'West Quarry Workshop', x: -900, z: 91, radius: 129, start: [61, 4], heading: Math.PI }
+const meadowDirt = { id: 'meadow-dirt', name: 'Meadow Dirt Circuit', x: 274, z: -132, radius: 115, start: [-105, 0], heading: 0 }
+const ridgeDrop = { id: 'ridge-drop', name: 'Ridge Drop', x: 248, z: -607, radius: 49, start: [-23, 28], heading: 0.9 }
+
+export const STUNT_COURSES = {
+    'meadow-dirt': {
+        site: meadowDirt, width: 5.5,
+        profile: [[-14, 0.3], [0, 0.3], [15, 0.38], [21, 0.98], [29, 2.64], [33, 2.81], [39, 1.65],
+            [47, 0.45], [137, 0.42], [145, 0.98], [154, 3.08], [158, 3.3], [164, 1.85], [173, 0.43], [219, 0.35]],
+        barriers: [118, 130], markers: [[4, 'DIRT CIRCUIT'], [27, 'FIRST JUMP'], [100, 'BREAK THROUGH'],
+            [151, 'SECOND JUMP'], [196, 'BRAKE FOR RETURN ROAD']]
+    },
+    'ridge-drop': {
+        site: ridgeDrop, width: 5.5,
+        profile: [[-9, 9.55], [0, 9.54], [9, 9.97], [17, 11.05], [21, 11.18], [28, 8.9], [38, 6.05],
+            [46, 5.15], [55, 4.82], [66, 4.43], [76, 4.25]],
+        barriers: [], markers: [[4, 'RIDGE DROP'], [16, 'TAKEOFF'], [39, 'LANDING'], [58, 'TURN BACK VIA RETURN LOOP']]
+    }
+}
+const stuntCourses = Object.values(STUNT_COURSES)
 
 export const DESTINATIONS = [
     { id: 'harbor', name: 'Lantern Harbor', x: 158, z: 44, radius: 33, start: [-20, 0], heading: 0 },
@@ -12,8 +31,62 @@ export const DESTINATIONS = [
     { id: 'circuit', name: 'Meadow Stunt Park', x: 190, z: -59, radius: 40, start: [-18, 7], heading: 0 },
     { id: 'ridge', name: 'North Ridge Lodge', x: 171, z: -520, radius: 89, start: [-11, 3.6], heading: 0.39 },
     SOUTH_FIELDS,
-    WEST_QUARRY
+    WEST_QUARRY,
+    meadowDirt,
+    ridgeDrop
 ]
+
+export function stuntPoint(site, along, across = 0)
+{
+    const tx = Math.cos(site.heading)
+    const tz = -Math.sin(site.heading)
+    return [site.x + site.start[0] + tx * along - tz * across, site.z + site.start[1] + tz * along + tx * across]
+}
+
+function stuntCoordinates(site, x, z)
+{
+    const dx = x - site.x - site.start[0]
+    const dz = z - site.z - site.start[1]
+    const tx = Math.cos(site.heading)
+    const tz = -Math.sin(site.heading)
+    return { along: dx * tx + dz * tz, across: dz * tx - dx * tz }
+}
+
+export function stuntPathDistance(x, z)
+{
+    let distance = Infinity
+    for(const { site, width, profile } of stuntCourses)
+    {
+        const { along, across } = stuntCoordinates(site, x, z)
+        distance = Math.min(distance, Math.hypot(
+            Math.max(0, -along - 3, along - profile.at(-1)[0]), Math.max(0, Math.abs(across) - width)))
+    }
+    return distance
+}
+
+export function stuntHeight(x, z, ground)
+{
+    const ease = value => {
+        const t = Math.max(0, Math.min(1, value))
+        return t * t * (3 - 2 * t)
+    }
+    for(const { site, width, profile } of stuntCourses)
+    {
+        if(Math.abs(x - site.x) > site.radius + 22 || Math.abs(z - site.z) > site.radius + 22)
+            continue
+        const { along, across } = stuntCoordinates(site, x, z)
+        const end = profile.findIndex(([station]) => station > along)
+        if(end < 1 || Math.abs(across) >= width + 6)
+            continue
+        const [from, lower] = profile[end - 1]
+        const [to, upper] = profile[end]
+        const height = lower + (upper - lower) * (along - from) / (to - from)
+        const taper = Math.min(along - profile[0][0], profile.at(-1)[0] - along)
+        const blend = ease(taper / 8) * (1 - ease((Math.abs(across) - width) / 6))
+        return ground + (height - ground) * blend
+    }
+    return ground
+}
 
 const [harbor, market, grove, overlook, circuit] = DESTINATIONS
 const at = site => [site.x, site.z]
@@ -86,6 +159,16 @@ const coords = (road, distance) => {
     const { x, z } = pointAlongRoad(road, distance)
     return [x, z]
 }
+export const SPEED_PAD_LENGTH = 7
+export const SPEED_PAD_HALF_WIDTH = 1.8
+export const SPEED_PAD_KMH = 500
+export const SPEED_PADS = [
+    { road: west, station: 1490 },
+    { road: south, station: 1320 }
+].map(({ road, station }) => {
+    const { x, z, tx, tz } = pointAlongRoad(road, station)
+    return { road, station, x: x - tz * 2.65, z: z + tx * 2.65, tx, tz }
+})
 const link = (id, points, name = '') => makeRoad(id, name, '#b7a392', points)
 
 export const HARBOR_CROSSINGS = [
@@ -123,12 +206,14 @@ export const RIDGE_LAYOUT = {
         { x: 176, z: -549, angle: 0.52, wall: 'rust', roof: 'rail', width: 4.6, depth: 3.7 },
         { x: 195, z: -567, angle: 0.88, wall: 'wood', roof: 'blue', width: 4.8, depth: 4.1 }
     ],
-    // Reserve a clear corridor down the far slope for a later stunt.
-    futureStunt: { approach: [227, -575], crest: [234, -584], landing: [254, -610], halfWidth: 7 }
 }
 const northRidgeLoop = link('north-ridge', [coords(north, 285), [106, -314], [151, -461], [129, -593], [35, -674], coords(north, 705)])
 const ridgeTrail = link('north-lodge-trail', [coords(northRidgeLoop, 308), [155, -513], [176, -522], [194, -533],
     [207, -549], [215, -567], [213, -583], [201, -597], [179, -607], [147, -608], coords(northRidgeLoop, 418)])
+const ridgeDropTurn = 110
+const ridgeDropAccess = link('ridge-drop-access', [coords(ridgeTrail, ridgeDropTurn), [219, -579], stuntPoint(ridgeDrop, 0)])
+const ridgeDropReturn = link('ridge-drop-return', [stuntPoint(ridgeDrop, 64), stuntPoint(ridgeDrop, 73), [249, -649],
+    [228, -638], [214, -618], coords(ridgeTrail, 140)], 'Ridge Return Loop')
 
 export const SOUTH_FIELD_LAYOUT = {
     canal: { z: -24, minX: -56, maxX: 60, halfWidth: 2.7, shoulder: 2.5 },
@@ -175,6 +260,11 @@ const parkBypass = makeRoad('park-bypass', 'Meadow Bypass', '#b9d8c6', [coords(w
     [-89, -171], coords(north, 163), [63, -158], [111, -137], [135, -108], [145, -74], [147, -47], [147, -25]])
 const parkArrival = link('meadow-arrival', [coords(parkBypass, parkBypass.length - 29), [149, -53],
     [circuit.x + MEADOW_ARRIVAL.x, circuit.z + MEADOW_ARRIVAL.z]])
+const meadowDirtTurn = 428
+const meadowDirtAccess = link('meadow-dirt-access', [coords(parkBypass, meadowDirtTurn), [146, -132],
+    stuntPoint(meadowDirt, 0)], 'Dirt Circuit Access')
+const meadowDirtReturn = link('meadow-dirt-return', [stuntPoint(meadowDirt, 205), stuntPoint(meadowDirt, 216),
+    [385, -157], [311, -167], [235, -167], [174, -159], [151, -146], coords(meadowDirtAccess, 19)], 'Dirt Circuit Return')
 
 const westShelf = makeRoad('west-shelf', 'Shelf Road', '#b7a392', [coords(west, 610), [-686, 27], [-813, 56], [-870, 55], [-925, 44],
     [-998, 39], [-1049, 20], coords(west, 1080)])
@@ -221,8 +311,12 @@ export const SIDE_ROADS = [
     link('island-stunt', [[96, -23], [125, -31], [147, -25]]),
     parkBypass,
     parkArrival,
+    meadowDirtAccess,
+    meadowDirtReturn,
     northRidgeLoop,
     ridgeTrail,
+    ridgeDropAccess,
+    ridgeDropReturn,
     link('north-forest-pullout', [coords(northRidgeLoop, 130), [102, -333], [97, -336]], 'Forest Pullout'),
     link('north-lodge-cabin-lane', [[176, -522], [174, -529], [171, -534], [179, -540], [188, -554], [191, -562]]),
     link('north-lodge-lookout', [coords(ridgeTrail, 93), [218, -565], [224, -569]]),
@@ -321,6 +415,7 @@ export const ROAD_SIGNS = [
     { road: northRidgeLoop, station: 285, side: 1, label: 'LODGE AND OVERLOOK', detail: 'RIDGE TRAIL AHEAD' },
     { road: northRidgeLoop, station: 441, side: -1, reverse: true, label: 'LODGE AND OVERLOOK', detail: 'RIDGE TRAIL AHEAD' },
     { road: ridgeTrail, station: 77, side: 1, label: 'RIDGE LOOKOUT', detail: 'PULLOUT ON THE RIGHT' },
+    { road: ridgeTrail, station: ridgeDropTurn - 13, side: 1, label: 'RIDGE DROP', detail: 'JUMP COURSE AT NEXT TURN' },
     { road: south, station: 534, side: -1, label: 'SOUTH FIELD MARKET', detail: 'LEFT ONTO FIELD LOOP' },
     { road: south, station: 1036, side: 1, reverse: true, label: 'SOUTH FIELD MARKET', detail: 'RIGHT ONTO FIELD LOOP' },
     { road: southFlats, station: 179, side: -1, label: 'SOUTH FIELD FARMS', detail: 'LEFT FOR PICKUP AND MARKET' },
@@ -331,6 +426,8 @@ export const ROAD_SIGNS = [
     { road: westShelf, station: 413, side: 1, label: 'QUARRY OVERLOOK', detail: 'LEFT FOR SPECTATOR PARKING' },
     { road: west, station: 200, side: 1, reverse: true, label: 'MEADOW STUNT PARK', detail: 'LEFT ONTO MEADOW BYPASS' },
     { road: parkBypass, station: 36, side: -1, label: 'MEADOW STUNT PARK', detail: 'FOLLOW MEADOW BYPASS' },
+    { road: parkBypass, station: meadowDirtTurn - 21, side: -1, label: 'MEADOW DIRT CIRCUIT', detail: 'TURN OFF FOR JUMPS' },
+    { road: parkBypass, station: meadowDirtTurn + 22, side: 1, reverse: true, label: 'MEADOW DIRT CIRCUIT', detail: 'TURN OFF FOR JUMPS' },
     { road: parkBypass, station: parkBypass.length - 51, side: -1, label: 'MEADOW STUNT PARK', detail: 'LEFT FOR SPECTATOR PARKING' },
     { road: parkBypass, station: parkBypass.length - 21, side: -1, reverse: true, label: 'MEADOW STUNT PARK', detail: 'RIGHT FOR SPECTATOR PARKING' },
     { road: east, station: 120, side: 1, label: 'LANTERN HARBOR', detail: 'EAST COAST' },
@@ -341,6 +438,9 @@ export const ROAD_SIGNS = [
     { road: east, station: 372, side: 1, label: 'CHERRY GARDENS', detail: 'EAST ORCHARD ENTRANCE' },
     { road: eastDistricts, station: 219, side: 1, label: 'BIRCH OVERLOOK', detail: 'FOLLOW THE ORCHARD ROAD' },
     { road: eastDistricts, station: 312, side: -1, reverse: true, label: 'BIRCH OVERLOOK', detail: 'SLALOM AND LOOKOUT AHEAD' },
+    ...SPEED_PADS.map(({ road, station }) => ({
+        road, station: station - 30, side: 1, label: '500 KM/H SPEED PAD', detail: 'BLUE CHEVRONS IN OUTBOUND LANE'
+    })),
     ...HIGHWAYS.flatMap(road => [145, 500, 1000, 1500, 1950].filter(station => road !== east || station !== 145).map(station => ({
         road, station, side: 1, label: road.name.toUpperCase(),
         detail: station === 1950 ? 'ROUTE END AHEAD' : `${((HIGHWAY_LENGTH - station) / 1000).toFixed(2)} KM TO ROUTE END`
@@ -380,6 +480,14 @@ export const DRIVING_ROUTES = {
     quarry: {
         approach: 'West Quarry Highway · Shelf Road at 0.61 km',
         legs: [routeLeg(west, 0, 610), routeLeg(westShelf, 0, 252), routeLeg(quarryApproach, 0, 64)]
+    },
+    'meadow-dirt': {
+        approach: 'Take Meadow Bypass and turn into Dirt Circuit Access at the signed junction.',
+        legs: [routeLeg(north, 0, 163), routeLeg(parkBypass, 310.1, meadowDirtTurn), routeLeg(meadowDirtAccess, 0)]
+    },
+    'ridge-drop': {
+        approach: 'Follow Forest Loop and Ridge Trail past the lodge, then take the signed Ridge Drop turnoff.',
+        legs: [routeLeg(north, 0, 285), routeLeg(northRidgeLoop, 0, 308), routeLeg(ridgeTrail, 0, ridgeDropTurn), routeLeg(ridgeDropAccess, 0)]
     }
 }
 
@@ -448,6 +556,18 @@ export const ACTIVITY_ROUTES = {
     overlook: {
         label: 'Overlook slalom', limit: 35, hint: 'Weave through the gates, then take the ramp.',
         gates: [[-14, 3], [-8, -3], [-2, 3], [4, 0], [14, 0, true], [21, 0]]
+    },
+    'meadow-dirt': {
+        label: 'Meadow Dirt Circuit', limit: 55, hint: 'Boost over the crests. Land before hitting the painted panels head-on.',
+        gates: [[15, 0], [40, 0, true], [106, 0], [122, 0], [134, 0], [167, 0, true], [202, 0]]
+            .map(([along, across, aerial]) => [along + meadowDirt.start[0], across, aerial])
+    },
+    'ridge-drop': {
+        label: 'Ridge Drop', limit: 35, hint: 'Boost over the crest, then brake on the landing and follow the loop.',
+        gates: [9, 27, 44, 70].map(along => {
+            const [x, z] = stuntPoint(ridgeDrop, along)
+            return [x - ridgeDrop.x, z - ridgeDrop.z, along === 27]
+        })
     }
 }
 
@@ -506,17 +626,12 @@ export function ridgePulloutDistance(x, z)
 
 export function ridgeForestClearance(x, z)
 {
-    const { lodgeCourt, overlook, cabins, futureStunt } = RIDGE_LAYOUT
+    const { lodgeCourt, overlook, cabins } = RIDGE_LAYOUT
     if(Math.hypot(x - lodgeCourt.x, z - lodgeCourt.z) < 21 || Math.hypot(x - overlook.x, z - overlook.z) < 16 ||
         cabins.some(cabin => Math.hypot(x - cabin.x, z - cabin.z) < 7.5))
         return true
 
-    const [ax, az] = futureStunt.approach
-    const [bx, bz] = futureStunt.landing
-    const dx = bx - ax
-    const dz = bz - az
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)))
-    return Math.hypot(x - ax - t * dx, z - az - t * dz) < futureStunt.halfWidth + 2
+    return stuntPathDistance(x, z) < 3
 }
 
 export function gardenBedDistance(x, z)

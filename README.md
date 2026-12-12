@@ -44,7 +44,7 @@ The next release expands the starting planet into four connected regions. The mi
 | 2.2 | Build a highway in each cardinal direction, with 2 km measured along the road from the island hub. Connect the highways with back roads, hills, trails, bridges, and shortcuts. |
 | 2.3 | Build complete districts and populate the stretches between them with scenery and destinations. |
 | 2.4 | Give people and wildlife visible routines and reactions around the world. |
-| 2.5 | Add terrain jumps, stunt courses, staged destruction, and marked speed pads that instantly set the hovercraft to 500 km/h in the lane direction. |
+| 2.5 | Meadow Dirt Circuit and Ridge Drop add timed terrain jumps. Meadow has breakable barricades. Outbound pads on West Quarry and South Field highways launch at 500 km/h. |
 | 2.6 | Give each region a repeatable activity and optional discoveries, such as a hill climb, farm delivery, or quarry stunt run. |
 | 2.7 | Place a signed gateway and a safe turnaround at the end of each highway. Show all four gateways and their distances on the map. |
 | 2.8 | Drive every corridor at cruising and boost speeds. Verify landmark visibility, ordinary stretches between districts, collisions, population, and streaming. |
@@ -198,6 +198,18 @@ Copy the shared instructions and **one numbered prompt** into the development se
 **Build prompt.** Run a full population playtest across all four regions. Park, drive through, leave the streaming area, and return to each major district. Fix repeated choreography, duplicates, stuck characters, empty activity hotspots, and reactions that look wrong at normal camera distance. Document unresolved asset limitations and any scenes that need later improvement.
 
 **Acceptance check.** Provide an in-game clip or screenshot sequence of a busy square, rural work area, wildlife habitat, and service route. Confirm that characters move and react in play and that revisiting districts restores the intended population.
+
+### Phase 2.5 stunts
+
+| Location | How to reach it | What to do |
+| --- | --- | --- |
+| Meadow Dirt Circuit | From North Ridge Highway, take Meadow Bypass east and follow the Dirt Circuit signs. | Start the timed course at the gantry. Clear two dirt jumps and drive through both barricades. The dirt return road leads back to the entrance. |
+| Ridge Drop | Follow Forest Loop from North Ridge Highway, then Ridge Trail past the lodge to the signed turnoff. | Start at the gantry, jump the crest, and land before clearing the finish. Ridge Return Loop rejoins Ridge Trail. |
+| West Quarry and South Field speed pads | Look for the blue arrows on the outbound highways at 1.49 km and 1.32 km, respectively. Both pads appear on the highway map. | Drive straight through the blue chevrons to launch at 500 km/h. Brake before crossing or use the other lane to pass without activating the pad. |
+
+Light hits crack the Meadow barricades while leaving them solid. Hard
+hits scatter the panels and open the lane. Retry rearms both barricades.
+The course fixtures, collisions, and debris unload with the district.
 
 ## Run the game locally
 

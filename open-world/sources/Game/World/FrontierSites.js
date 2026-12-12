@@ -7,7 +7,8 @@ const signFont = new FontLoader().parse(fontData)
 import { attribute, color, mix, texture, uv } from 'three/tsl'
 import { InteractivePoints } from '../InteractivePoints.js'
 import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'
-import { ACTIVITY_ROUTES, DESTINATIONS, GARDEN_LAYOUT, HARBOR_CROSSINGS, MEADOW_ARRIVAL, QUARRY_LAYOUT, RIDGE_LAYOUT, SOUTH_FIELD_LAYOUT, VILLAGE_SQUARE } from './FrontierLayout.js'
+import { ACTIVITY_ROUTES, DESTINATIONS, GARDEN_LAYOUT, HARBOR_CROSSINGS, MEADOW_ARRIVAL, QUARRY_LAYOUT, RIDGE_LAYOUT, SOUTH_FIELD_LAYOUT, STUNT_COURSES, VILLAGE_SQUARE, stuntPoint } from './FrontierLayout.js'
+import { BARRIER_HALF_WIDTH } from './BreakableScenery.js'
 import { FrontierActivities } from './FrontierActivities.js'
 import { FrontierPopulation } from './FrontierPopulation.js'
 import { FrontierTraffic } from './FrontierTraffic.js'
@@ -93,7 +94,7 @@ export class FrontierSites
     {
         const { x, z, start, heading, id } = definition
         const site = {
-            definition, group, points: [], gates: [], hazards: [], freeHazards: [], solids: [], geometries: [], ramps: [],
+            definition, group, points: [], gates: [], hazards: [], freeHazards: [], solids: [], geometries: [], ramps: [], barriers: [],
             safety: this.safety,
             batches: new Map(), terrain,
             start: new THREE.Vector3(x + start[0], terrain.triangleHeightAt(x + start[0], z + start[1]), z + start[1])
@@ -161,10 +162,12 @@ export class FrontierSites
                 prop('fences', ax + (bx - ax) * i / count, az + (bz - az) * i / count,
                     -Math.atan2(bz - az, bx - ax))
         }
-        if(id !== 'market' && id !== 'harbor' && id !== 'grove' && id !== 'ridge' && id !== 'fields' && id !== 'quarry')
+        if(!STUNT_COURSES[id] && id !== 'market' && id !== 'harbor' && id !== 'grove' && id !== 'ridge' && id !== 'fields' && id !== 'quarry')
             this.sign(site, definition.name.toUpperCase(), x + start[0], z + start[1] - 5.5, terrain)
 
-        if(id === 'harbor')
+        if(STUNT_COURSES[id])
+            this.buildStuntCourse(site, STUNT_COURSES[id], prop, point)
+        else if(id === 'harbor')
         {
             for(const { offset, width, label } of HARBOR_CROSSINGS)
             {
@@ -585,7 +588,9 @@ export class FrontierSites
                 const position = location(dx, dz)
                 const [px, pz] = route.gates[i - 1] ?? start
                 const angle = Math.atan2(dx - px, dz - pz)
-                const radius = id === 'circuit' ? 3.8 : 2.6
+                const stunt = STUNT_COURSES[id]
+                const landing = id === 'ridge-drop' && i === route.gates.length - 1
+                const radius = landing ? 8 : stunt ? stunt.width - 0.6 : id === 'circuit' ? 3.8 : 2.6
                 const marker = new THREE.Mesh(this.gateGeometry, this.gateMaterial)
                 marker.scale.set(radius, elevated ? 1.6 : 1.05, 1)
                 marker.position.copy(position)
@@ -597,7 +602,14 @@ export class FrontierSites
                 const sideZ = -Math.sin(angle) * (radius + 0.4)
                 prop('lanterns', dx - sideX, dz - sideZ, 0, 0.56)
                 prop('lanterns', dx + sideX, dz + sideZ, 0, 0.56)
-                site.gates.push({ position, radius, marker, height: elevated ? position.y + 1.42 : -Infinity })
+                // The dirt gates sit over the downhill face, so chassis height proves a jump.
+                const height = elevated ? position.y + (stunt ? 1.75 : 1.42) : -Infinity
+                site.gates.push({ position, radius, marker, height, airborne: Boolean(stunt && elevated), landing })
+            }
+            if(id === 'meadow-dirt')
+            {
+                site.gates[3].barrier = site.barriers[0]
+                site.gates[4].barrier = site.barriers[1]
             }
         }
         if(site.gates.length || site.hazards.length)
@@ -612,6 +624,81 @@ export class FrontierSites
         site.serviceMaterial = this.districtMaterials.wood
         this.traffic.attach(site)
         return site
+    }
+
+    buildStuntCourse(site, { width, profile, barriers, markers }, prop, point)
+    {
+        const { definition, group, terrain } = site
+        const { heading, x, z } = definition
+        const position = (along, across) => {
+            const [px, pz] = stuntPoint(definition, along, across)
+            return new THREE.Vector3(px, terrain.triangleHeightAt(px, pz), pz)
+        }
+        const frame = new THREE.Group()
+        frame.position.copy(position(1, 0))
+        frame.rotation.y = heading - Math.PI / 2
+        group.add(frame)
+        this.districtBox(frame, 'trim', [width * 2 + 1.4, 0.63, 0.28], [0, 4.65, 0])
+        this.districtText(site, frame, definition.name.toUpperCase(), 0, 4.53, 0.15, width * 2, 0.34)
+        for(const side of [-1, 1])
+        {
+            this.districtBox(frame, 'wood', [0.26, 4.82, 0.30], [side * (width + 0.65), 2.31, 0])
+            const start = position(1.2, side * (width + 1.65))
+            prop('poleLights', start.x - x, start.z - z, heading)
+            const bench = position(-2.8, side * (width + 1.7))
+            prop('benches', bench.x - x, bench.z - z, heading - Math.PI / 2)
+            for(let along = 9; along < profile.at(-1)[0] - 4; along += 6)
+            {
+                const p = position(along, side * (width + 0.5))
+                this.districtBox(group, 'rail', [0.13, 0.94, 0.13], [p.x, p.y + 0.43, p.z])
+                this.districtBox(group, along % 12 === 3 ? 'canvas' : 'blue', [0.25, 0.20, 0.25], [p.x, p.y + 0.92, p.z])
+            }
+        }
+        for(const [along, label] of markers)
+        {
+            const p = position(along, width + 1.6)
+            this.districtSign(site, label, p.x - x, p.z - z, heading - Math.PI / 2, 1.12)
+        }
+        for(const along of barriers)
+        {
+            const panel = new THREE.Group()
+            panel.position.copy(position(along, 0))
+            panel.rotation.y = heading
+            group.add(panel)
+            const layers = [new THREE.Group(), new THREE.Group()]
+            for(const [stage, layer] of layers.entries())
+            {
+                layer.visible = stage === 0
+                panel.add(layer)
+                for(const side of [-1, 1])
+                {
+                    for(let row = 0; row < 2; row++)
+                    {
+                        const plank = new THREE.Mesh(this.unitBox, this.districtMaterials[row ? 'wood' : 'canvas'])
+                        plank.scale.set(0.19, 0.42, BARRIER_HALF_WIDTH - (stage ? 0.1 : 0))
+                        plank.position.set(row * stage * 0.1, 0.34 + row * 0.46, side * BARRIER_HALF_WIDTH * 0.5)
+                        plank.rotation.x = stage * side * (row ? 0.13 : -0.07)
+                        plank.castShadow = plank.receiveShadow = true
+                        layer.add(plank)
+                    }
+                }
+                for(let stripe = -3; stripe <= 3; stripe++)
+                {
+                    const mark = new THREE.Mesh(this.unitBox, this.districtMaterials.trim)
+                    mark.scale.set(0.015, 0.32, 0.12)
+                    mark.position.set(-0.104, 0.35, stripe * 0.54)
+                    mark.rotation.x = -0.46
+                    layer.add(mark)
+                }
+            }
+            site.barriers.push(this.game.world.breakableScenery.add('barrier', panel.position, panel.quaternion, 1, (visible, cracked) => {
+                panel.visible = visible
+                layers[0].visible = !cracked
+                layers[1].visible = Boolean(cracked)
+            }))
+        }
+        const guide = position(0, -width - 1)
+        point(guide.x - x, guide.z - z, 'Course board', () => this.activities.notify(ACTIVITY_ROUTES[definition.id].hint))
     }
 
     addRamp(site, x, z, baseline, length = 6.7, width = 2.35, rise = 1.65, angle = 0)
@@ -1030,7 +1117,7 @@ export class FrontierSites
     update(position)
     {
         const site = DESTINATIONS.find(definition => Math.hypot(position.x - definition.x, position.z - definition.z) < definition.radius)
-        if(site && site !== this.lastSite && !this.activities.active && this.game.inputs.filters.has('wandering'))
+        if(site && site !== this.lastSite && !this.activities.active && !this.activities.resultSite && this.game.inputs.filters.has('wandering'))
             this.activities.notify(site.name)
         if(this.game.inputs.filters.has('wandering'))
             this.lastSite = site
@@ -1044,6 +1131,11 @@ export class FrontierSites
     {
         if(this.activities.active)
             this.activities.stop('Run ended. Return to the start to retry.')
+        for(const site of this.loadedSites)
+        {
+            for(const item of site.barriers)
+                this.game.world.breakableScenery.resetItem(item)
+        }
         this.population.releaseReactions()
     }
 
@@ -1053,6 +1145,8 @@ export class FrontierSites
         this.activities.unload(site)
         this.population.detach(site)
         this.traffic.detach(site)
+        for(const item of site.barriers)
+            this.game.world.breakableScenery.remove(item)
         for(const point of site.points)
             this.game.interactivePoints.remove(point)
         if(site.physical)

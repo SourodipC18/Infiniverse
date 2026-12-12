@@ -4,8 +4,10 @@ import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'
 
 const IMPACT = {
     bench: { speed: 4.5, force: 25 },
-    tree: { speed: 4.5, force: 27 }
+    tree: { speed: 4.5, force: 27 },
+    barrier: { speed: 7.5, force: 28, crackSpeed: 2.8, crackForce: 14 }
 }
+export const BARRIER_HALF_WIDTH = 2.15
 const HIDDEN_INSTANCE = new THREE.Matrix4().makeTranslation(0, -10000, 0)
 
 export function setSceneryInstance(mesh, index, matrix, visible)
@@ -30,7 +32,10 @@ export class BreakableScenery
     add(kind, position, quaternion, scale, setVisible, makeTree)
     {
         const item = { kind, position: position.clone(), quaternion: quaternion.clone(), scale, setVisible, makeTree, pieces: [] }
-        const colliders = kind === 'tree'
+        const colliders = kind === 'barrier'
+            ? [{ shape: 'cuboid', parameters: [0.14, 0.53, BARRIER_HALF_WIDTH],
+                position: { x: 0, y: 0.57, z: 0 }, category: 'object' }]
+            : kind === 'tree'
             ? [{ shape: 'cylinder', parameters: [2.5 * scale, 0.24 * scale],
                 position: { x: 0, y: 2.5 * scale, z: 0 }, category: 'object' }]
             : [
@@ -41,16 +46,20 @@ export class BreakableScenery
             ]
         item.intact = this.game.physics.getPhysical({
             type: 'fixed', position, rotation: quaternion, colliders,
-            friction: 0.65, restitution: 0.09, contactThreshold: 15,
+            friction: 0.65, restitution: 0.09, contactThreshold: kind === 'barrier' ? 8 : 15,
             onCollision: (force, _position, otherBody, velocity, normal) => {
                 const chassis = this.game.physicalVehicle.chassis.physical.body
-                if(item.broken || this.pending.has(item) || otherBody.handle !== chassis.handle)
+                if(item.broken || otherBody.handle !== chassis.handle)
                     return
 
                 const speed = Math.abs(velocity.x * normal.x + velocity.z * normal.z)
                 const threshold = IMPACT[kind]
-                if(speed >= threshold.speed && force >= threshold.force)
+                const hitsHard = speed >= threshold.speed && force >= threshold.force
+                const cracks = kind === 'barrier' && !item.cracked && speed >= threshold.crackSpeed && force >= threshold.crackForce
+                if(hitsHard)
                     this.pending.set(item, new THREE.Vector3(velocity.x, 0, velocity.z))
+                else if(cracks && !this.pending.has(item))
+                    this.pending.set(item, null)
             }
         })
         item.intact.body.userData.sceneryKind = kind
@@ -64,7 +73,7 @@ export class BreakableScenery
         const physical = this.game.physics.getPhysical({
             type: 'dynamic', position, rotation: item.quaternion, ccd: true,
             friction: 0.75, restitution: 0.18, linearDamping: 0.36, angularDamping: 0.50,
-            colliders: [{ shape, parameters, category: 'object' }]
+            colliders: [{ shape, parameters, category: item.kind === 'barrier' ? 'stuntDebris' : 'object' }]
         })
         physical.body.userData = { sceneryKind: item.kind }
         physical.body.setLinvel(speed, true)
@@ -99,6 +108,22 @@ export class BreakableScenery
                 direction.clone().multiplyScalar(Math.max(1.4, strength * 0.11)).setY(0.55),
                 new THREE.Vector3(direction.z, 0, -direction.x).multiplyScalar(2.6))
         }
+        else if(item.kind === 'barrier')
+        {
+            this.game.physicalVehicle.steadyBarrierImpact(velocity, item.quaternion)
+            for(let i = 0; i < 6; i++)
+            {
+                const across = (i % 3 - 1) * 1.41
+                const height = i < 3 ? 0.38 : 0.82
+                const size = [0.19, 0.36, 1.37]
+                const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), i < 3 ? this.wood : this.frame)
+                mesh.castShadow = mesh.receiveShadow = true
+                const speed = direction.clone().multiplyScalar(2 + strength * 0.22)
+                    .add(new THREE.Vector3(-direction.z * across, 1.6 + i * 0.2, direction.x * across))
+                this.addPiece(item, mesh, new THREE.Vector3(0, height, across),
+                    'cuboid', size.map(value => value / 2), speed, new THREE.Vector3(1.37 * across, 2.2, i - 2), true)
+            }
+        }
         else
         {
             const sections = [
@@ -122,11 +147,32 @@ export class BreakableScenery
         }
     }
 
+    resolveImpact(item, velocity)
+    {
+        this.pending.delete(item)
+        if(velocity)
+            this.break(item, velocity)
+        else
+        {
+            item.cracked = true
+            item.setVisible(true, true)
+        }
+    }
+
+    resolveBarrierImpacts()
+    {
+        // Release a shattered panel before the next physics substep can push on it again.
+        for(const [item, velocity] of this.pending)
+        {
+            if(item.kind === 'barrier')
+                this.resolveImpact(item, velocity)
+        }
+    }
+
     update()
     {
         for(const [item, velocity] of this.pending)
-            this.break(item, velocity)
-        this.pending.clear()
+            this.resolveImpact(item, velocity)
 
         for(const { physical, mesh } of this.debris)
         {
@@ -156,17 +202,20 @@ export class BreakableScenery
         this.items.delete(item)
     }
 
+    resetItem(item)
+    {
+        this.pending.delete(item)
+        if(!item.broken && !item.cracked)
+            return
+        this.clearPieces(item)
+        item.broken = item.cracked = false
+        item.intact.body.setEnabled(true)
+        item.setVisible(true, false)
+    }
+
     reset()
     {
-        this.pending.clear()
         for(const item of this.items)
-        {
-            if(!item.broken)
-                continue
-            this.clearPieces(item)
-            item.broken = false
-            item.intact.body.setEnabled(true)
-            item.setVisible(true)
-        }
+            this.resetItem(item)
     }
 }

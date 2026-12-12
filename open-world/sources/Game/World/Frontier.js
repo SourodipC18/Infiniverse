@@ -2,9 +2,10 @@ import * as THREE from 'three/webgpu'
 import { color, mix, normalWorld, texture, uv } from 'three/tsl'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'
-import { DESTINATIONS, QUARRY_LAYOUT, ROADSIDE_PULLOUTS, WEST_QUARRY, HIGHWAY_HALF_WIDTH, destinationAt, frontageAccessDistance, quarryCutDistance, quarryStoppingDistance, ridgeForestClearance, routeDistance } from './FrontierLayout.js'
+import { DESTINATIONS, QUARRY_LAYOUT, ROADSIDE_PULLOUTS, STUNT_COURSES, WEST_QUARRY, HIGHWAY_HALF_WIDTH, destinationAt, frontageAccessDistance, quarryCutDistance, quarryStoppingDistance, ridgeForestClearance, routeDistance, stuntPathDistance } from './FrontierLayout.js'
 import { FrontierSites } from './FrontierSites.js'
 import { RoadFurniture } from './RoadFurniture.js'
+import { SpeedPads } from './SpeedPads.js'
 import { populateRoadside } from './RoadsideScenery.js'
 import { setSceneryInstance } from './BreakableScenery.js'
 import { FOREST_HABITAT } from './FrontierWildlife.js'
@@ -49,6 +50,7 @@ export class Frontier
         this.previousPosition = null
         this.sites = new FrontierSites(game, this)
         this.roads = new RoadFurniture()
+        this.speedPads = new SpeedPads(game, this.sites.activities)
     }
 
     placeProp(group, name, x, y, z, angle = 0)
@@ -181,7 +183,7 @@ export class Frontier
         const species = this.vegetation[theme]
         const ridgeWoodland = north && xCenter >= 55 && xCenter < 255 && zCenter < -300 && zCenter > -665
         const keepClear = (x, z, margin) => {
-            if(frontageAccessDistance(x, z) < 1.8)
+            if(frontageAccessDistance(x, z) < 1.8 || stuntPathDistance(x, z) < 4)
                 return true
             if(Math.hypot(x - FOREST_HABITAT.x, z - FOREST_HABITAT.z) < 9)
                 return true
@@ -195,7 +197,7 @@ export class Frontier
                     (Math.abs(x - WEST_QUARRY.x - reserve.x) < reserve.halfWidth &&
                     Math.abs(z - WEST_QUARRY.z - reserve.z) < reserve.halfDepth)
             }
-            return district !== undefined && district.id !== 'ridge'
+            return district !== undefined && district.id !== 'ridge' && !STUNT_COURSES[district.id]
         }
         const batches = species.map(() => [])
         const transform = new THREE.Object3D()
@@ -278,8 +280,9 @@ export class Frontier
         this.game.scene.add(group)
         const ownedByChunk = (x, z) => Math.floor(x / size) === chunkX && Math.floor(z / size) === chunkZ
         const disposeRoadFurniture = this.roads.populate(group, terrain, ownedByChunk)
+        const disposeSpeedPads = this.speedPads.populate(group, terrain, ownedByChunk)
         const roadside = populateRoadside(this, terrain, group, ownedByChunk)
-        const chunk = { group, hazards, disposeRoadFurniture, roadside, physical: null }
+        const chunk = { group, hazards, disposeRoadFurniture, disposeSpeedPads, roadside, physical: null }
         if(ownedByChunk(FOREST_HABITAT.x, FOREST_HABITAT.z))
         {
             const habitat = { definition: FOREST_HABITAT, group, terrain, batches: new Map() }
