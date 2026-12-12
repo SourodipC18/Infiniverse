@@ -371,7 +371,7 @@ const assertGrounded = (animals, lift = 0) => {
 }
 updatePopulation(138, 50)
 const harborAnimals = activePopulation('harbor')
-assert.equal(harborAnimals.length, 3)
+assert.equal(harborAnimals.length, 6)
 assertGrounded(harborAnimals)
 assert.equal(activePopulation('market').length, 0)
 assert.equal(activeResidents('harbor').length, 5)
@@ -382,7 +382,7 @@ updatePopulation(firstAnimal.homeX, firstAnimal.homeZ - 1)
 assert.equal(firstAnimal.alert, 1)
 assert.notDeepEqual(firstAnimal.model.position.toArray(), initialHomes[0])
 updatePopulation(182, 57)
-assert.equal(activePopulation('harbor').length, 3)
+assert.equal(activePopulation('harbor').length, 6)
 const marketAnimals = activePopulation('market')
 assert.equal(marketAnimals.length, 3)
 assertGrounded(marketAnimals)
@@ -424,7 +424,7 @@ assertGrounded(activePopulation('grove').slice(4), 0.12)
 console.log('PASS: adjacent wildlife groups stream, remain grounded, unload, and return at the same homes')
 
 for(const [id, approaches] of [
- ['grove', [[327, 14], [319, 5]]],
+ ['grove', [[333, 16], [319, 5]]],
  ['fields', [[128, 825], [127, 844]]]
 ]) {
  for(const [x, z] of approaches) {
@@ -447,12 +447,46 @@ for(const [id, approaches] of [
     if(Math.hypot(x - a.homeX - a.forage[0], z - a.homeZ - a.forage[1]) < 0.08) states.add('forage')
    }
   }
-  assert.ok([...behavior.values()].every(states => states.size === 2), 'Every cat must forage and return to rest')
+  assert.ok([...behavior.values()].every(states => states.size === 2), `${id} cats must forage and return to rest at [${x}, ${z}]`)
   move(9000, 9000)
   assert.ok(cats.every(({ model }) => !model.parent))
  }
 }
 console.log('PASS: orchard and field cats forage and regroup on dry ground, clear of lanes and crop beds')
+
+for(const [id, x, z, lift] of [
+ ['harbor', 124, 58, 0],
+ ['forest-pullout', 96, -339, 0.12],
+ ['overlook', 300, -56, 0.12]
+]) {
+ updatePopulation(x, z)
+ const members = activePopulation(id).filter(animal => animal.forage)
+ assert.equal(members.length, 3)
+ assertGrounded(members, lift)
+ const initial = members.map(({ model }) => model.position.toArray())
+ let elevated = false
+ for(let frame = 0; frame < 360; frame++) {
+  sites.population.update(position, 0.05)
+  for(const { model, homeX, homeZ } of members) {
+   const { x, y, z } = model.position
+   const ground = terrain.triangleHeightAt(x, z)
+   const homeGround = terrain.triangleHeightAt(homeX, homeZ)
+   const road = nearestRoad(x, z)
+   assert.ok(ground > game.water.surfaceElevation + 0.15 && Math.abs(ground - homeGround) < 0.65)
+   assert.ok(Math.hypot(x - homeX, z - homeZ) < 2)
+   assert.ok(road.distance >= (road.road.highway ? 6 : 2.5), `${id} must stay off vehicle lanes`)
+   elevated ||= y - ground > 0.28
+  }
+ }
+ assert.equal(elevated, lift > 0, 'Owls hop above the ground during their patrol')
+ move(9000, 9000)
+ assert.ok(members.every(({ model }) => !model.parent))
+ assert.ok(!sites.population.districts.has(id))
+ updatePopulation(x, z)
+ const returning = activePopulation(id).filter(animal => animal.forage)
+ assert.deepEqual(returning.map(({ model }) => model.position.toArray()), initial)
+}
+console.log('PASS: forest, overlook, and harbor groups stay within their habitats and restore on return')
 
 for(const { id, x, z } of DESTINATIONS) {
  move(x, z)

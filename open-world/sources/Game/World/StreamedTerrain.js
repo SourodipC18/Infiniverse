@@ -309,6 +309,8 @@ export class StreamedTerrain
             this.game.physics.removePhysical(chunk.physical)
             if(chunk.frontier.site)
                 this.frontier.sites.unload(chunk.frontier.site)
+            if(chunk.frontier.habitat)
+                this.frontier.sites.population.detach(chunk.frontier.habitat)
             if(chunk.frontier.physical)
                 this.game.physics.removePhysical(chunk.frontier.physical)
             if(chunk.frontier.roadside)

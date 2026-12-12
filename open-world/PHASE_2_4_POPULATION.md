@@ -38,9 +38,10 @@ placement targets. The playable roster is listed below.
 
 ## Population streaming
 
-Each wildlife group belongs to the terrain chunk that owns its district.
-Lantern Harbor and Crossroads Village demonstrate adjacent groups. The
-existing Cherry Gardens cats and owls also use the shared system.
+Each wildlife group belongs to a terrain chunk. District groups share
+their district's owner. The North Ridge Forest Pullout has its own owner
+so the clearing can load independently of the lodge. Lantern Harbor and
+Crossroads Village demonstrate adjacent groups.
 
 A group starts loading within 52 m of its closest home and retires beyond
 64 m. The two distances avoid repeated creation and removal at the same
@@ -77,15 +78,28 @@ grounding, the crowd budget, and cleanup at every stop.
 ## Orchard and field wildlife in 2.4.5
 
 - **Cherry Gardens.** Four cats forage in a short-grass strip between
-  the orchard rows north of Orchard Lane. Look north from Orchard Lane
-  around `[333, 14]` or east from the Packing Lane end. Three owls also
-  remain near the tool-shed tree line.
+  the orchard rows north of Orchard Lane. The opening around `[334, 14]`
+  gives a view of all four. From Packing Lane, turn toward the orchard
+  and continue to that opening. Three owls remain near the tool-shed tree line.
 - **South Field Market.** Four farm cats forage along the east edge of
   the south orchard. Follow the signed Field Loop from either Market
-  Bridge or the south highway return. Look west from the south approach
-  near `[128, 834]`.
+  Bridge or the south highway return. Look west from the local road
+  near `[126, 832]`.
 
 The cats use separate foraging patches, pause to rest, and regroup at
 their home spots on staggered schedules. The integration check follows a
 full cycle from two approaches per site and checks ground, crop, and
 road clearance.
+
+## Forest and waterfront wildlife in 2.4.6
+
+| Habitat | What to see | How to reach it |
+| --- | --- | --- |
+| Forest Pullout | Three owls hop between rest spots in a birch clearing. | Take Forest Loop off North Ridge Highway and follow the Forest Pullout sign. Stop beside the bench near `[98, -336]`. |
+| Birch Overlook | Three owls use the birch cover below the spectator fence. | Follow Orchard Road to Birch Overlook. Look downhill from the spectator path near `[303, -54]`. |
+| Lantern Harbor shore | Three cats patrol the dry shoreline garden beside Tide Market. | Turn onto the shore road on the west bank. Look toward the market from the bend near `[124, 56]`. |
+
+The owls use short hops across land. The waterfront uses the existing
+cat model for dry-bank wildlife. The game has no aquatic animal model.
+The terrain check exercises movement, clearance from vehicle lanes, and
+stable group counts on return at all three stops.

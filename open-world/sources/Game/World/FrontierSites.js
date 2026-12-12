@@ -295,6 +295,9 @@ export class FrontierSites
             {
                 for(const [row, dz] of orchardRows.entries())
                 {
+                    // Leave a view between the two middle trees from Orchard Lane.
+                    if(row === 1 && (column === 1 || column === 2))
+                        continue
                     tree(dx, dz, 2, 0.77 + ((column + row * 2) % 4) * 0.055)
                     flowers(dx + 1.2, dz + 0.5, 2, 0.9)
                 }

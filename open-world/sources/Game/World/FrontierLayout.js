@@ -86,7 +86,7 @@ const coords = (road, distance) => {
     const { x, z } = pointAlongRoad(road, distance)
     return [x, z]
 }
-const link = (id, points) => makeRoad(id, '', '#b7a392', points)
+const link = (id, points, name = '') => makeRoad(id, name, '#b7a392', points)
 
 export const HARBOR_CROSSINGS = [
     { offset: -20, width: 8, label: 'NORTH QUAY' },
@@ -223,7 +223,7 @@ export const SIDE_ROADS = [
     parkArrival,
     northRidgeLoop,
     ridgeTrail,
-    link('north-forest-pullout', [coords(northRidgeLoop, 130), [102, -333], [97, -336]]),
+    link('north-forest-pullout', [coords(northRidgeLoop, 130), [102, -333], [97, -336]], 'Forest Pullout'),
     link('north-lodge-cabin-lane', [[176, -522], [174, -529], [171, -534], [179, -540], [188, -554], [191, -562]]),
     link('north-lodge-lookout', [coords(ridgeTrail, 93), [218, -565], [224, -569]]),
     link('east-north', [coords(east, 535), [467, -145], [340, -296], [172, -386], coords(north, 475)]),
@@ -317,7 +317,7 @@ export function highwayWidthAt(x, z)
 export const ROAD_SIGNS = [
     { road: north, station: 253, side: 1, label: 'NORTH RIDGE LODGE', detail: 'RIGHT AT FOREST LOOP' },
     { road: north, station: 740, side: -1, reverse: true, label: 'NORTH RIDGE LODGE', detail: 'LEFT AT FOREST LOOP' },
-    { road: northRidgeLoop, station: 112, side: -1, label: 'FOREST PULLOUT', detail: 'LODGE FARTHER ALONG' },
+    { road: northRidgeLoop, station: 112, side: -1, label: 'FOREST PULLOUT', detail: 'OWLS BY THE BENCH' },
     { road: northRidgeLoop, station: 285, side: 1, label: 'LODGE AND OVERLOOK', detail: 'RIDGE TRAIL AHEAD' },
     { road: northRidgeLoop, station: 441, side: -1, reverse: true, label: 'LODGE AND OVERLOOK', detail: 'RIDGE TRAIL AHEAD' },
     { road: ridgeTrail, station: 77, side: 1, label: 'RIDGE LOOKOUT', detail: 'PULLOUT ON THE RIGHT' },

@@ -7,6 +7,7 @@ import { FrontierSites } from './FrontierSites.js'
 import { RoadFurniture } from './RoadFurniture.js'
 import { populateRoadside } from './RoadsideScenery.js'
 import { setSceneryInstance } from './BreakableScenery.js'
+import { FOREST_HABITAT } from './FrontierWildlife.js'
 
 export const WORLD_SEED = 141027
 
@@ -182,6 +183,8 @@ export class Frontier
         const keepClear = (x, z, margin) => {
             if(frontageAccessDistance(x, z) < 1.8)
                 return true
+            if(Math.hypot(x - FOREST_HABITAT.x, z - FOREST_HABITAT.z) < 9)
+                return true
             if(x > 139 && x < 272 && z > -630 && z < -480 && ridgeForestClearance(x, z))
                 return true
             const district = destinationAt(x, z, margin)
@@ -276,6 +279,16 @@ export class Frontier
         const ownedByChunk = (x, z) => Math.floor(x / size) === chunkX && Math.floor(z / size) === chunkZ
         const disposeRoadFurniture = this.roads.populate(group, terrain, ownedByChunk)
         const roadside = populateRoadside(this, terrain, group, ownedByChunk)
+        const chunk = { group, hazards, disposeRoadFurniture, roadside, physical: null }
+        if(ownedByChunk(FOREST_HABITAT.x, FOREST_HABITAT.z))
+        {
+            const habitat = { definition: FOREST_HABITAT, group, terrain, batches: new Map() }
+            for(const [x, z, scale] of [[85, -350, 1.2], [91, -353.6, 1], [97, -354.5, 1.2], [103.9, -351.1, 0.9]])
+                this.sites.plant(habitat, new THREE.Vector3(x, terrain.triangleHeightAt(x, z), z), 1, 1, scale)
+            this.sites.flushPlants(habitat)
+            this.sites.population.attach(habitat)
+            chunk.habitat = habitat
+        }
         for(const pullout of ROADSIDE_PULLOUTS)
         {
             if(!ownedByChunk(pullout.x, pullout.z))
@@ -288,13 +301,16 @@ export class Frontier
         }
         const definition = DESTINATIONS.find(site => Math.floor(site.x / size) === chunkX && Math.floor(site.z / size) === chunkZ)
         if(definition)
-            return { group, hazards, disposeRoadFurniture, roadside, physical: null, site: this.sites.build(definition, terrain, group) }
+        {
+            chunk.site = this.sites.build(definition, terrain, group)
+            return chunk
+        }
         // Reserve the immediate shoreline and keep roadside obstacles out of the lanes.
         const x = (chunkX + 0.28 + terrainRandom(chunkX, chunkZ, 31) * 0.44) * size
         const z = (chunkZ + 0.28 + terrainRandom(chunkX, chunkZ, 83) * 0.44) * size
         const y = terrain.triangleHeightAt(x, z)
         if(Math.max(Math.abs(x), Math.abs(z)) < terrain.halfHub + 48 || roadDistance(x, z) < 11 || destinationAt(x, z, 13))
-            return { group, hazards, disposeRoadFurniture, roadside, physical: null }
+            return chunk
 
         const pattern = ((chunkX + chunkZ * 2) % 3 + 3) % 3
         const solids = []
@@ -338,12 +354,12 @@ export class Frontier
             addProp('lanterns', 0, 0.9, 0.5)
         }
 
-        const physical = this.game.physics.getPhysical({
+        chunk.physical = this.game.physics.getPhysical({
             type: 'fixed',
             position: { x, y, z },
             colliders: solids
         })
-        return { group, hazards, disposeRoadFurniture, roadside, physical }
+        return chunk
     }
 
     warningRing(point)

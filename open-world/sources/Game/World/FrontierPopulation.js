@@ -9,8 +9,8 @@ const RETIRE_DISTANCE = 64
 const MAX_ACTIVE_CHARACTERS = 24
 
 const WILDLIFE = {
-    cat: { scale: 0.65, lift: 0 },
-    owl: { scale: 0.75, lift: 0.12 }
+    cat: { scale: 0.65, lift: 0, pace: 0.72, hop: 0.035 },
+    owl: { scale: 0.75, lift: 0.12, pace: 1.04, hop: 0.26 }
 }
 
 export class FrontierPopulation
@@ -145,12 +145,13 @@ export class FrontierPopulation
     moveWildlife(group, position, delta)
     {
         const { site, kind, radius, members } = group
+        const { lift, scale, pace: defaultPace, hop } = WILDLIFE[kind]
         for(const animal of members)
         {
             const { model, homeX, homeZ, phase } = animal
             const nearby = Math.hypot(model.position.x - position.x, model.position.z - position.z) < 6
             animal.alert = nearby ? 1 : Math.max(0, animal.alert - delta * 0.35)
-            const pace = animal.alert ? 2.8 : 0.72
+            const pace = animal.alert ? 2.8 : group.pace ?? defaultPace
             const heading = nearby
                 ? Math.atan2(homeZ - position.z, homeX - position.x)
                 : group.age * 0.5 + phase
@@ -174,9 +175,10 @@ export class FrontierPopulation
                 const turn = Math.atan2(dx, dz) - model.rotation.y
                 model.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 9))
             }
-            const gait = distance > 0.02 ? Math.abs(Math.sin(group.age * (animal.alert ? 13 : 5) + phase)) * (animal.alert ? 0.12 : 0.035) : 0
-            model.scale.y = WILDLIFE[kind].scale * (distance <= 0.02 && animal.forage ? 0.85 + 0.018 * Math.sin(group.age * 2 + phase) : 1)
-            model.position.y = site.terrain.triangleHeightAt(model.position.x, model.position.z) + WILDLIFE[kind].lift + gait
+            const gait = distance > 0.02 ? Math.abs(Math.sin(group.age * (animal.alert ? 13 : 5) + phase)) * (animal.alert ? Math.max(0.12, hop) : hop) : 0
+            const posture = distance <= 0.02 && animal.forage ? 0.85 + 0.018 * Math.sin(group.age * 2 + phase) : 1
+            model.scale.y = THREE.MathUtils.damp(model.scale.y, scale * posture, 9, delta)
+            model.position.y = site.terrain.triangleHeightAt(model.position.x, model.position.z) + lift + gait
         }
     }
 }
