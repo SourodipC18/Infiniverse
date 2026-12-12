@@ -45,7 +45,7 @@ The next release expands the starting planet into four connected regions. The mi
 | 2.3 | Build complete districts and populate the stretches between them with scenery and destinations. |
 | 2.4 | Give people and wildlife visible routines and reactions around the world. |
 | 2.5 | Meadow Dirt Circuit and Ridge Drop add timed terrain jumps. Meadow has breakable barricades. Outbound pads on West Quarry and South Field highways launch at 500 km/h. |
-| 2.6 | Give each region a repeatable activity and optional discoveries, such as a hill climb, farm delivery, or quarry stunt run. |
+| 2.6 | Four repeatable regional activities and four roadside discoveries. |
 | 2.7 | Place a signed gateway and a safe turnaround at the end of each highway. Show all four gateways and their distances on the map. |
 | 2.8 | Drive every corridor at cruising and boost speeds. Verify landmark visibility, ordinary stretches between districts, collisions, population, and streaming. |
 
@@ -210,6 +210,19 @@ Copy the shared instructions and **one numbered prompt** into the development se
 Light hits crack the Meadow barricades while leaving them solid. Hard
 hits scatter the panels and open the lane. Retry rearms both barricades.
 The course fixtures, collisions, and debris unload with the district.
+
+### Phase 2.6 regional activities
+
+| Region | Activity | Discovery |
+| --- | --- | --- |
+| Lantern Harbor | Start the Lantern Bridge Run on the west bank of the stone bridge. Cross to East Quay and return over the north timber bridge. | Tide Gauge near the south bridge |
+| North Ridge Lodge | Start the Ridge Hill Climb below the lodge. Follow Ridge Trail to the lookout. | Ridge Survey Mark beside the overlook |
+| South Field Market | Start Market Produce Delivery north of Market Bridge. Cross the canal and stop in the signed drop-off bay. | South Canal Gauge by the pump house |
+| West Quarry Workshop | Start the Quarry Haul Trial beyond the workshop entrance. Descend to the lower bench and climb back to Shelf Road. | Quarry Bench Marker at the overlook |
+
+Use the interact control at the starting board or the discovery marker.
+Timed runs show the next gate, keep a session best, and can be retried.
+The browser remembers which roadside discoveries you have found.
 
 ## Run the game locally
 

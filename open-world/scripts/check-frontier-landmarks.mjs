@@ -160,7 +160,7 @@ for(const definition of DESTINATIONS) {
    for(const dx of [-10.8, -8, -3, 0, 3, 8, 10.8]) {
     for(const dz of [-(width / 2 - 0.5), 0, width / 2 - 0.5]) {
      ray.set(new THREE.Vector3(definition.x + dx, 10, definition.z + offset + dz), new THREE.Vector3(0, -1, 0))
-     const hit = ray.intersectObjects(site.group.children, true)[0]
+     const hit = ray.intersectObjects(site.group.children, true).find(hit => hit.object.visible)
      assert.ok(hit && Math.abs(hit.point.y - (deck.position.y + deck.parameters[1])) < 0.03, label + ' deck and collision must align')
     }
    }
@@ -191,12 +191,12 @@ for(const definition of DESTINATIONS) {
      origin.x += definition.x + x
      origin.z += definition.z + canal.z
      ray.set(origin, new THREE.Vector3(0, -1, 0))
-     const hit = ray.intersectObjects(site.group.children, true)[0]
+     const hit = ray.intersectObjects(site.group.children, true).find(hit => hit.object.visible)
      assert.ok(hit && Math.abs(hit.point.y - (deck.position.y + deck.parameters[1])) < 0.03, label + ' deck and collision must align')
     }
    }
   }
-  assert.equal(site.points.length, 2)
+  assert.ok(site.points.some(({ args }) => args[1] === 'Market Produce Delivery'))
   site.points[0].args[4]()
   assert.match(sites.activities.text.textContent, /Farm pickup yard/)
   site.points[1].args[4]()
@@ -279,7 +279,8 @@ for(const definition of DESTINATIONS) {
    assert.equal(arrival.road.id, 'north-lodge-trail')
    assert.ok(arrival.distance < 1.8)
    assert.equal(nearestRoad(overlook.x, overlook.z).road.id, 'north-lodge-lookout')
-   assert.equal(site.points.length, 2)
+   assert.ok(site.points.some(({ args }) => args[1] === 'Lookout board'))
+   assert.ok(site.points.some(({ args }) => args[1] === 'Ridge Hill Climb'))
   }
   console.log(definition.name + ' roads clear of solid scenery')
  }
@@ -334,7 +335,7 @@ for(const definition of DESTINATIONS) {
   assert.equal(blasts, 6, 'The abandoned chain must disarm before returning to free roam')
   console.log('Cherry Gardens roads clear structures and trunks. Both crate chains complete and retry rearms six crates.')
  }
- if(site.gates.length && !STUNT_COURSES[definition.id]) {
+ if(site.gates.length && !STUNT_COURSES[definition.id] && !site.route) {
   const { population, activities, safety } = sites
   for(const gate of site.gates)
    assert.ok(safety.blocksMeteor(gate.position.x, gate.position.z), 'Gate lanes must be protected')
@@ -366,6 +367,34 @@ for(const definition of DESTINATIONS) {
   assert.equal(activities.active, null)
   assert.equal(activities.resultSite, site)
   assert.ok(site.gates.every(gate => !gate.marker.visible))
+ }
+ if(site.route) {
+  const { activities, safety } = sites
+  const { id } = site.definition
+  activities.start(site)
+  assert.ok(safety.blocksLane(site.gates[0].position.x, site.gates[0].position.z))
+  for(const gate of site.gates) {
+   const position = gate.position.clone().add(new THREE.Vector3(0, 1.1, 0))
+   activities.previous.copy(position)
+   if(gate.stop) {
+    game.physicalVehicle.xzSpeed = 5
+    activities.update(position)
+    assert.ok(activities.active, 'Delivery requires a complete stop')
+    game.physicalVehicle.xzSpeed = 0
+   }
+   activities.update(position)
+  }
+  assert.equal(activities.active, null)
+  assert.equal(activities.resultSite, site)
+  assert.match(activities.text.textContent, site.route.delivery ? /^Delivered/ : /^Complete/)
+  assert.ok(site.gates.every(({ marker }) => !marker.visible))
+  activities.start(site)
+  assert.equal(activities.active.index, 0)
+  sites.onRespawn()
+  activities.discover(id)
+  const count = activities.discoveries.size
+  activities.discover(id)
+  assert.equal(activities.discoveries.size, count, 'Discovery progress cannot count twice')
  }
  if(STUNT_COURSES[definition.id]) {
   const { activities, safety } = sites
@@ -417,6 +446,7 @@ for(const definition of DESTINATIONS) {
 }
 console.log('PASS: source assets, finite transforms/colliders, clear habitats, gate completion and cleanup')
 console.log('PASS: spectator boundaries, course and landing protection, abandonment, retry, finish, and respawn')
+console.log('PASS: four regional activities, stationary delivery, and discovery progress')
 
 const { StreamedTerrain } = await moduleFrom('sources/Game/World/StreamedTerrain.js', {
  "from './Frontier.js'": `from '${frontierUrl}'`,

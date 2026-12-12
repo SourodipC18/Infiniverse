@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu'
 import { InteractivePoints } from '../InteractivePoints.js'
-import { ACTIVITY_ROUTES } from './FrontierLayout.js'
+import { ACTIVITY_ROUTES, REGIONAL_DISCOVERIES } from './FrontierLayout.js'
 
 export function passedGate(previous, current, gate, radius, height = -Infinity)
 {
@@ -22,6 +22,14 @@ export class FrontierActivities
         this.game = game
         this.active = null
         this.best = new Map()
+        this.discoveries = new Set()
+        try
+        {
+            const saved = JSON.parse(globalThis.localStorage?.getItem('infiniverse-regional-discoveries') ?? '[]')
+            if(Array.isArray(saved))
+                this.discoveries = new Set(saved.filter(id => Object.hasOwn(REGIONAL_DISCOVERIES, id)))
+        }
+        catch {}
         this.previous = new THREE.Vector3()
         this.panel = game.domElement.querySelector('.js-frontier-activity')
         this.text = this.panel.querySelector('span')
@@ -48,20 +56,37 @@ export class FrontierActivities
     attach(site)
     {
         const { definition, start } = site
-        const route = ACTIVITY_ROUTES[definition.id]
+        const route = site.route ?? ACTIVITY_ROUTES[definition.id]
         site.points.push(this.game.interactivePoints.create(
-            start.clone().add(new THREE.Vector3(0, 1.7, 0)),
+            (site.activityStart ?? start).clone().add(new THREE.Vector3(0, 1.7, 0)),
             route?.label ?? 'Crate chain challenge',
             InteractivePoints.ALIGN_LEFT,
             InteractivePoints.STATE_CONCEALED,
             () => {
-                if(this.game.inputs.filters.has('wandering'))
+                if(this.game.inputs.filters.has('wandering') && !this.active)
                     this.start(site)
             },
             () => this.game.inputs.interactiveButtons.addItems(['interact']),
             () => this.game.inputs.interactiveButtons.removeItems(['interact']),
             () => this.game.inputs.interactiveButtons.removeItems(['interact'])
         ))
+    }
+
+    discover(id)
+    {
+        const discovery = REGIONAL_DISCOVERIES[id]
+        if(!this.discoveries.has(id))
+        {
+            this.discoveries.add(id)
+            try
+            {
+                globalThis.localStorage?.setItem('infiniverse-regional-discoveries', JSON.stringify([...this.discoveries]))
+            }
+            catch {}
+            this.notify(`Discovered ${discovery.label} · ${this.discoveries.size}/${Object.keys(REGIONAL_DISCOVERIES).length} found`)
+        }
+        else
+            this.notify(discovery.description)
     }
 
     start(site)
@@ -79,9 +104,10 @@ export class FrontierActivities
             hazard.mesh.visible = true
             hazard.marker.visible = false
         }
-        this.game.physicalVehicle.moveTo(start.clone().add(new THREE.Vector3(0, 1.05, 0)), site.activityHeading ?? definition.heading)
-        this.previous.copy(start)
-        const route = ACTIVITY_ROUTES[definition.id]
+        const launch = site.activityStart ?? start
+        this.game.physicalVehicle.moveTo(launch.clone().add(new THREE.Vector3(0, 1.05, 0)), site.activityHeading ?? definition.heading)
+        this.previous.copy(launch)
+        const route = site.route ?? ACTIVITY_ROUTES[definition.id]
         this.active = { site, time: 0, limit: route?.limit ?? 35, index: 0, intro: 2.5 }
         this.resultSite = null
         this.retry.hidden = true
@@ -158,8 +184,10 @@ export class FrontierActivities
         {
             const gate = gates[run.index]
             const contacts = this.game.physicalVehicle.wheels?.inContactCount
-            if(gate && (!gate.barrier || gate.barrier.broken) && (!gate.airborne || contacts === 0)
-                && (!gate.landing || contacts > 0) && passedGate(this.previous, position, gate.position, gate.radius, gate.height))
+            const previous = gate?.stop ? position : this.previous
+            const stopped = !gate?.stop || (contacts > 0 && this.game.physicalVehicle.xzSpeed < 1)
+            if(gate && stopped && (!gate.barrier || gate.barrier.broken) && (!gate.airborne || contacts === 0)
+                && (!gate.landing || contacts > 0) && passedGate(previous, position, gate.position, gate.radius, gate.height))
             {
                 gate.marker.visible = false
                 run.index++
@@ -173,14 +201,15 @@ export class FrontierActivities
             {
                 const best = Math.min(this.best.get(definition.id) ?? Infinity, run.time)
                 this.best.set(definition.id, best)
-                this.stop(`Complete in ${run.time.toFixed(1)}s · Best ${best.toFixed(1)}s`, true)
+                const result = site.route?.delivery ? 'Delivered' : 'Complete'
+                this.stop(`${result} in ${run.time.toFixed(1)}s · Best ${best.toFixed(1)}s`, true)
             }
             else if(run.time > run.intro)
             {
                 const remaining = Math.ceil(run.limit - run.time)
                 const objective = hazards.length ? 'Crates' : 'Gates'
                 const next = gates[run.index]
-                const hint = next?.barrier && !next.barrier.broken ? ' · Break through the barrier'
+                const hint = next?.stop ? ' · Stop to unload' : next?.barrier && !next.barrier.broken ? ' · Break through the barrier'
                     : next?.height > -Infinity ? ' · Jump the crest' : next?.landing ? ' · Land at the finish' : ''
                 this.text.textContent = `${objective} ${run.index}/${total} · ${remaining}s left${hint}`
             }

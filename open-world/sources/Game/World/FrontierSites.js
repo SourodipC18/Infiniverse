@@ -7,7 +7,7 @@ const signFont = new FontLoader().parse(fontData)
 import { attribute, color, mix, texture, uv } from 'three/tsl'
 import { InteractivePoints } from '../InteractivePoints.js'
 import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'
-import { ACTIVITY_ROUTES, DESTINATIONS, GARDEN_LAYOUT, HARBOR_CROSSINGS, MEADOW_ARRIVAL, QUARRY_LAYOUT, RIDGE_LAYOUT, SOUTH_FIELD_LAYOUT, STUNT_COURSES, VILLAGE_SQUARE, stuntPoint } from './FrontierLayout.js'
+import { ACTIVITY_ROUTES, DESTINATIONS, GARDEN_LAYOUT, HARBOR_CROSSINGS, MEADOW_ARRIVAL, QUARRY_LAYOUT, REGIONAL_ACTIVITIES, REGIONAL_DISCOVERIES, RIDGE_LAYOUT, SOUTH_FIELD_LAYOUT, STUNT_COURSES, VILLAGE_SQUARE, stuntPoint } from './FrontierLayout.js'
 import { BARRIER_HALF_WIDTH } from './BreakableScenery.js'
 import { FrontierActivities } from './FrontierActivities.js'
 import { FrontierPopulation } from './FrontierPopulation.js'
@@ -86,7 +86,7 @@ export class FrontierSites
             this.assets[key] = wrapper
         }
         this.population = new FrontierPopulation(this.assets, new MeshDefaultMaterial({ colorNode: attribute('color', 'vec3') }), game)
-        this.safety = new FrontierSafety(this.loadedSites)
+        this.safety = new FrontierSafety(this.loadedSites, this.activities)
         this.traffic = new FrontierTraffic(game, this.safety)
     }
 
@@ -577,20 +577,49 @@ export class FrontierSites
                 this.activities.notify('Six explosive crates rearmed. Drive near a stack to start a chain.')
             })
         }
+        const regional = REGIONAL_ACTIVITIES[id]
+        if(regional)
+        {
+            const { position: [startX, startZ], heading } = regional.start
+            site.route = regional
+            site.activityHeading = heading
+            site.activityStart = location(startX - x, startZ - z)
+            const offset = heading + Math.PI / 2
+            this.districtSign(site, regional.label.toUpperCase(), startX - x + Math.cos(offset) * 4.2,
+                startZ - z - Math.sin(offset) * 4.2, heading - Math.PI / 2, 1.13)
+            if(regional.delivery)
+            {
+                const [dropX, dropZ] = regional.gates.at(-1)
+                this.districtSign(site, 'PRODUCE DROP-OFF', dropX - x + 3.2, dropZ - z + 1, 0)
+            }
+            const discovery = REGIONAL_DISCOVERIES[id]
+            const [dx, dz] = [discovery.position[0] - x, discovery.position[1] - z]
+            const beacon = this.frontier.warningRing(location(dx, dz))
+            beacon.scale.setScalar(1.15)
+            group.add(beacon)
+            this.districtSign(site, discovery.label.toUpperCase(), dx + Math.cos(discovery.bearing) * 2.5,
+                dz - Math.sin(discovery.bearing) * 2.5, discovery.bearing, 0.9)
+            point(dx, dz, discovery.label, () => this.activities.discover(id))
+        }
         this.flushPlants(site)
         this.flushDistrictBoxes(site.group)
 
-        const route = ACTIVITY_ROUTES[id]
+        const route = regional ?? ACTIVITY_ROUTES[id]
         if(route)
         {
-            for(const [i, [dx, dz, elevated]] of route.gates.entries())
+            const coordinates = regional ? route.gates.map(([gx, gz]) => [gx - x, gz - z]) : route.gates
+            const startOffset = regional ? [site.activityStart.x - x, site.activityStart.z - z] : start
+            for(const [i, [dx, dz, elevated]] of coordinates.entries())
             {
                 const position = location(dx, dz)
-                const [px, pz] = route.gates[i - 1] ?? start
+                if(regional)
+                    position.y = this.drivingSurface(site, dx, dz, position.y)
+                const [px, pz] = coordinates[i - 1] ?? startOffset
                 const angle = Math.atan2(dx - px, dz - pz)
                 const stunt = STUNT_COURSES[id]
                 const landing = id === 'ridge-drop' && i === route.gates.length - 1
-                const radius = landing ? 8 : stunt ? stunt.width - 0.6 : id === 'circuit' ? 3.8 : 2.6
+                const stop = Boolean(regional?.delivery && i === route.gates.length - 1)
+                const radius = landing ? 8 : stunt ? stunt.width - 0.6 : regional ? 3.15 : id === 'circuit' ? 3.8 : 2.6
                 const marker = new THREE.Mesh(this.gateGeometry, this.gateMaterial)
                 marker.scale.set(radius, elevated ? 1.6 : 1.05, 1)
                 marker.position.copy(position)
@@ -600,11 +629,14 @@ export class FrontierSites
                 group.add(marker)
                 const sideX = Math.cos(angle) * (radius + 0.4)
                 const sideZ = -Math.sin(angle) * (radius + 0.4)
-                prop('lanterns', dx - sideX, dz - sideZ, 0, 0.56)
-                prop('lanterns', dx + sideX, dz + sideZ, 0, 0.56)
+                if(!regional)
+                {
+                    prop('lanterns', dx - sideX, dz - sideZ, 0, 0.56)
+                    prop('lanterns', dx + sideX, dz + sideZ, 0, 0.56)
+                }
                 // The dirt gates sit over the downhill face, so chassis height proves a jump.
                 const height = elevated ? position.y + (stunt ? 1.75 : 1.42) : -Infinity
-                site.gates.push({ position, radius, marker, height, airborne: Boolean(stunt && elevated), landing })
+                site.gates.push({ position, radius, marker, height, airborne: Boolean(stunt && elevated), landing, stop })
             }
             if(id === 'meadow-dirt')
             {
@@ -624,6 +656,21 @@ export class FrontierSites
         site.serviceMaterial = this.districtMaterials.wood
         this.traffic.attach(site)
         return site
+    }
+
+    drivingSurface(site, x, z, ground)
+    {
+        for(const solid of site.solids)
+        {
+            if(solid.shape !== 'cuboid' || solid.category !== 'floor')
+                continue
+            const local = new THREE.Vector3(x - solid.position.x, 0, z - solid.position.z)
+            if(solid.quaternion)
+                local.applyQuaternion(solid.quaternion.clone().invert())
+            if(Math.abs(local.x) <= solid.parameters[0] && Math.abs(local.z) <= solid.parameters[2])
+                ground = Math.max(ground, solid.position.y + solid.parameters[1])
+        }
+        return ground
     }
 
     buildStuntCourse(site, { width, profile, barriers, markers }, prop, point)
@@ -1124,7 +1171,8 @@ export class FrontierSites
         const velocity = this.game.physicalVehicle.chassis?.physical.body.linvel() ?? { x: 0, z: 0 }
         this.activities.update(position)
         this.population.update(position, this.game.ticker.deltaScaled, velocity, this.activities.active?.site)
-        this.traffic.update(position, velocity, Math.min(this.game.ticker.deltaScaled, 0.05))
+        const activeSite = this.activities.active?.site
+        this.traffic.update(position, velocity, Math.min(this.game.ticker.deltaScaled, 0.05), activeSite?.route ? activeSite : null)
     }
 
     onRespawn()

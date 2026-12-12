@@ -36,19 +36,20 @@ const lane = (x, z, toX, toZ, radius) => ({ x, z, dx: toX - x, dz: toZ - z, radi
 
 export class FrontierSafety
 {
-    constructor(sites)
+    constructor(sites, activities)
     {
         this.sites = sites
+        this.activities = activities
     }
 
     markCourse(site)
     {
         const lanes = []
-        let previous = site.start
+        let previous = site.activityStart ?? site.start
         for(const gate of site.gates)
         {
             const { x, z } = gate.position
-            lanes.push(lane(previous.x, previous.z, x, z, gate.radius + 1.2))
+            lanes.push(lane(previous.x, previous.z, x, z, site.route ? 2.0 : gate.radius + 1.2))
             previous = gate.position
         }
         for(const { x, z, length, width, angle } of site.ramps)
@@ -78,6 +79,8 @@ export class FrontierSafety
             return true
         for(const site of this.sites)
         {
+            if(site.route && this.activities.active?.site !== site)
+                continue
             if(site.activityLanes?.some(zone => laneDistance(zone, x, z) <= margin))
                 return true
         }

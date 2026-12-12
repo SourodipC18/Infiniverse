@@ -571,6 +571,53 @@ export const ACTIVITY_ROUTES = {
     }
 }
 
+function roadCheckpoint(road, station)
+{
+    const { x, z } = pointAlongRoad(road, station)
+    return [x, z]
+}
+
+function roadStart(road, station)
+{
+    const { x, z, tx, tz } = pointAlongRoad(road, station)
+    return { position: [x, z], heading: Math.atan2(-tz, tx) }
+}
+
+export const REGIONAL_ACTIVITIES = {
+    harbor: {
+        label: 'Lantern Bridge Run', limit: 65,
+        hint: 'Cross the stone bridge, turn north on East Quay, then return over the timber bridge.',
+        start: { position: [138, 44], heading: 0 },
+        gates: [[158, 44], [174, 44], [174, 33], [174, 24], [158, 24], [141, 24]]
+    },
+    ridge: {
+        label: 'Ridge Hill Climb', limit: 80,
+        hint: 'Follow Ridge Trail uphill. Turn into the signed overlook to finish.',
+        start: roadStart(ridgeTrail, 22),
+        gates: [...[36, 50, 64, 77, 89].map(station => roadCheckpoint(ridgeTrail, station)), [217, -565], [224, -569]]
+    },
+    fields: {
+        label: 'Market Produce Delivery', limit: 75, delivery: true,
+        hint: 'Produce loaded. Cross Market Bridge and stop in the marked bay to unload.',
+        start: { position: [164, 756], heading: -Math.PI / 2 },
+        gates: [...[87, 100, 111].map(station => roadCheckpoint(fieldLane, station)), [173.0, 796]]
+    },
+    quarry: {
+        label: 'Quarry Haul Trial', limit: 100,
+        hint: 'Follow the haul road down to the lower bench and climb back to Shelf Road.',
+        start: roadStart(quarryHaul, 5),
+        gates: [20, 42, 63, 83, 106, 124, 141, 160, 177, 195, 216, 236, 253, 272, 287]
+            .map(station => roadCheckpoint(quarryHaul, station))
+    }
+}
+
+export const REGIONAL_DISCOVERIES = {
+    harbor: { label: 'Tide Gauge', position: [134, 61], bearing: Math.PI, description: 'The gauge marks the old ferry landing beside the south bridge.' },
+    ridge: { label: 'Ridge Survey Mark', position: [227, -571], bearing: Math.PI / 2, description: 'The highest survey mark looks out across the far slope and Ridge Drop.' },
+    fields: { label: 'South Canal Gauge', position: [212, 773], bearing: Math.PI, description: 'The pump house uses this gauge to feed water to the lower fields.' },
+    quarry: { label: 'Quarry Bench Marker', position: [-994, 67], bearing: Math.PI, description: 'The retaining walls below mark the three benches cut into the hillside.' }
+}
+
 export function activityPathDistance(site, x, z)
 {
     const activity = ACTIVITY_ROUTES[site.id]

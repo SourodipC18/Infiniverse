@@ -154,13 +154,13 @@ export class FrontierTraffic
         return false
     }
 
-    update(position, velocity, delta)
+    update(position, velocity, delta, exclusiveSite)
     {
         const active = []
         for(const car of this.sites.values())
         {
             const distance = Math.min(...car.definition.points.map(([x, z]) => Math.hypot(x - position.x, z - position.z)))
-            if(distance > (car.model ? 78 : 58))
+            if(exclusiveSite === car.site || distance > (car.model ? 78 : 58))
                 this.retire(car)
             else
             {
