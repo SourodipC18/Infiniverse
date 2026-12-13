@@ -6,7 +6,7 @@ A browser exploration game, beginning with a 1 × 1 km alien island, a hovercraf
 
 ## Current status
 
-**[Play INFINIVERSE on Vercel](https://infiniverse-iota.vercel.app/).** Explore the starting planet, launch from any highway gateway, then fly to Cinder Basin and Frostglass Reach. Anyone can play without a Vercel account.
+**[Play INFINIVERSE on Vercel](https://infiniverse-iota.vercel.app/).** Explore the starting planet, launch from any highway gateway, then fly through Cinder Basin into a branching network of procedural planets. Anyone can play without a Vercel account.
 
 Read the [Phase 1 game design](docs/PHASE_1_GAME_DESIGN.md) for the map layout, controls, ocean wrapping, hazards, respawn rules, architecture, and acceptance checks.
 
@@ -65,11 +65,13 @@ Drive to the launch apron at the end of any 2 km highway, or press **M** and sel
 
 In flight, **A/D** or the arrow keys steer, **W** increases cruise speed, **B/S** brakes, and **Shift** boosts. The on-screen action button offers abort or retry when available. Run `node scripts/check-orbital-flight.mjs` from `open-world` to check route reversal, gravity, collision detection and transfer times.
 
-### Phase 4.1 onward travel
+### Phase 4 procedural planets
 
-Stop on the illuminated pad at Cinder Basin and press **F** or select **Launch to Frostglass**. Fly through Glacier Passage to Frostglass Reach, a seeded ice world with stronger gravity and reduced traction. The minimap marks three survey beacons. Drive close to each beacon to record it. Survey progress carries over when revisiting during the same session.
+Stop inside the illuminated pad at Cinder Basin. Press **F** for Frostglass Reach via Glacier Passage, or **G** for Obsidian Steppe via Ember Corridor. The launch buttons work with a mouse or touch. Every generated planet has two onward destinations. Press **E** on a pad to return to the previous planet. Returning from Cinder takes you back to your original highway gateway.
 
-Return to the Frostglass pad and press **E** to fly back to Cinder. From Cinder, press **E** on the pad to launch toward the original highway gateway. Phase 4.1 adds the first new world and onward route.
+The six procedural archetypes are **Ice Shelf**, **Basalt Highlands**, **Salt Flats**, **Volcanic Rifts**, **Dune Sea**, and **Crystal Hollow**. Each has its own terrain, gravity, traction, atmosphere, and formations. Some have volatile hazards. The local map shows the launch pad, three survey beacons, and your depth in the network. The survey instructions tell you whether to drive near a beacon, stop next to it, or visit the beacons in order.
+
+Each branch has a stable address and seed. Return along the same route to find the same terrain and landmarks. Visited destinations show **Revisit**, and survey progress carries across revisits during the same browser session. The game regenerates the surface on arrival and releases the previous surface's 3D resources.
 
 ### How to run these development prompts
 

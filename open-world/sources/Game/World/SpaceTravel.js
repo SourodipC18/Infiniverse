@@ -1,12 +1,12 @@
 import * as THREE from 'three/webgpu'
-import { ORBITAL_ROUTES, FROST_ROUTE, TRANSFER_LENGTH, laneCenter } from './OrbitalRoutes.js'
+import { ORBITAL_ROUTES, TRANSFER_LENGTH, laneCenter } from './OrbitalRoutes.js'
 import { OrbitalFlight } from './OrbitalFlight.js'
 import { CinderSurface, BASIN_RADIUS } from './CinderSurface.js'
-import { FrostSurface } from './FrostSurface.js'
+import { SurveySurface } from './FrostSurface.js'
+import { planetChildren, planetNode, planetRoute } from './PlanetNetwork.js'
 import { GATEWAYS } from './FrontierLayout.js'
 
 const ASCENT_SECONDS = 4
-const SURFACE_NAMES = { cinder: 'Cinder Basin', frost: 'Frostglass Reach' }
 
 export function launchGateway(x, z)
 {
@@ -27,12 +27,14 @@ export class SpaceTravel
         this.panel = game.domElement.querySelector('.orbital-panel')
         this.label = this.panel.querySelector('span')
         this.button = this.panel.querySelector('button')
-        this.onward = this.panel.querySelector('.orbital-onward')
-        this.onward.addEventListener('keydown', event => {
-            if(event.key === 'Enter') event.stopPropagation()
+        this.onward = [...this.panel.querySelectorAll('.orbital-onward')]
+        this.surveys = new Map()
+        this.onward.forEach((button, branch) => {
+            button.addEventListener('keydown', event => {
+                if(event.key === 'Enter') event.stopPropagation()
+            })
+            button.onclick = () => this.departSurface(branch)
         })
-        this.onward.onclick = () => this.departSurface(true)
-        this.surfaces = new Map()
         this.button.addEventListener('keydown', event => {
             if(event.key === 'Enter') event.preventDefault()
         })
@@ -40,9 +42,11 @@ export class SpaceTravel
         game.inputs.addActions([{ name: 'orbitalAction', categories: ['wandering', 'orbital'],
             keys: ['Keyboard.KeyE', 'Keyboard.Enter', 'Gamepad.cross'] }])
         game.inputs.events.on('orbitalAction', action => { if(action.active) this.act() })
-        game.inputs.addActions([{ name: 'onwardLaunch', categories: ['orbital'],
-            keys: ['Keyboard.KeyF'] }])
-        game.inputs.events.on('onwardLaunch', action => { if(action.active) this.departSurface(true) })
+        for(const [branch, key] of ['F', 'G'].entries()) {
+            const name = 'onwardLaunch' + key
+            game.inputs.addActions([{ name, categories: ['orbital'], keys: ['Keyboard.Key' + key] }])
+            game.inputs.events.on(name, action => { if(action.active) this.departSurface(branch) })
+        }
         game.ticker.events.on('tick', () => this.groundPrompt(), 15)
         for(const name of ['left', 'right', 'forward', 'backward', 'boost', 'brake'])
             game.inputs.actions.get(name).categories.push('orbital')
@@ -95,7 +99,14 @@ export class SpaceTravel
         if(this.label.textContent !== status) this.label.textContent = status
         if(this.button.textContent !== action) this.button.textContent = action
         this.button.hidden = !action
-        this.onward.hidden = !(this.mode === 'surface' && this.surfaceId === 'cinder' && this.atPad())
+        const showRoutes = this.mode === 'surface' && this.atPad()
+        this.onward.forEach((button, branch) => {
+            button.hidden = !showRoutes
+            if(!showRoutes) return
+            const child = this.children[branch]
+            const text = (this.surveys.has(child.id) ? 'Revisit ' : 'Launch to ') + child.name + (branch ? ' · G' : ' · F')
+            if(button.textContent !== text) button.textContent = text
+        })
         this.panel.hidden = false
     }
 
@@ -114,7 +125,7 @@ export class SpaceTravel
             this.message('Transfer resumed · Shields restored', 'Abort · E')
         }
         else if(this.mode === 'surface')
-            this.departSurface(false)
+            this.departSurface()
         else if(this.mode === 'planetAscent' || this.mode === 'orbit' || this.mode === 'ascent')
         {
             if(this.from === 'home') this.beginDescent()
@@ -122,13 +133,19 @@ export class SpaceTravel
         }
     }
 
-    departSurface(onward)
+    worldName(id)
     {
-        if(this.mode !== 'surface' || !this.atPad() || (onward && this.surfaceId !== 'cinder')) return
+        return id === 'home' ? this.gate.name : planetNode(id).name
+    }
+
+    departSurface(branch)
+    {
+        if(this.mode !== 'surface' || !this.atPad()) return
+        const destination = this.children[branch]
         this.from = this.surfaceId
-        this.to = onward ? 'frost' : this.from === 'frost' ? 'cinder' : 'home'
-        this.homeward = !onward
-        this.route = this.to === 'home' ? ORBITAL_ROUTES[this.gate.road.id] : FROST_ROUTE
+        this.to = destination?.id ?? this.node.parentId
+        this.homeward = !destination
+        this.route = this.to === 'home' ? ORBITAL_ROUTES[this.gate.road.id] : planetRoute(destination ?? this.node)
         this.mode = 'planetAscent'
         this.lift = 0
         this.surface.state.speed = 0
@@ -188,6 +205,8 @@ export class SpaceTravel
         inputs.filters.add('wandering')
         this.mode = 'home'
         this.panel.hidden = true
+        this.surface?.dispose()
+        this.surface = null
     }
 
     frame(time)
@@ -287,7 +306,7 @@ export class SpaceTravel
         }
         this.mapPlace.textContent = this.route.name
         this.mapDistance.hidden = false
-        this.mapDistance.textContent = ((1 - progress) * TRANSFER_LENGTH / 1000).toFixed(2) + ' km to ' + (SURFACE_NAMES[this.to] ?? this.gate.name)
+        this.mapDistance.textContent = ((1 - progress) * TRANSFER_LENGTH / 1000).toFixed(2) + ' km to ' + this.worldName(this.to)
     }
 
     arrive()
@@ -298,13 +317,17 @@ export class SpaceTravel
 
     landOnSurface(id, fromOrbit)
     {
-        if(!this.surfaces.has(id))
-            this.surfaces.set(id, id === 'frost' ? new FrostSurface() : new CinderSurface())
-        this.surface = this.surfaces.get(id)
-        this.surfaceId = id
+        if(fromOrbit) this.blendView()
+        if(!this.surface || id !== this.surfaceId) {
+            this.surface?.dispose()
+            this.node = planetNode(id)
+            this.children = planetChildren(id)
+            if(!this.surveys.has(id)) this.surveys.set(id, new Set())
+            this.surface = id === 'cinder' ? new CinderSurface() : new SurveySurface(this.node, this.surveys.get(id))
+            this.surfaceId = id
+        }
         this.noticeUntil = 0
         if(fromOrbit) {
-            this.blendView()
             this.surface.reset()
             this.lift = 1
         }
@@ -327,7 +350,7 @@ export class SpaceTravel
             status = this.surface.tick(input, dt)
             if(status) { this.surfaceNotice = status; this.noticeUntil = this.previousTime + 2200 }
             const pad = this.atPad()
-            const returnLabel = this.surfaceId === 'frost' ? 'Return to Cinder · E' : 'Launch home · E'
+            const returnLabel = this.node.parentId === 'home' ? 'Launch home · E' : 'Return to ' + this.worldName(this.node.parentId) + ' · E'
             this.message(this.surface.name + ' · ' + (pad ? 'Return pad' : this.previousTime < this.noticeUntil
                 ? this.surfaceNotice : this.surface.hint), pad ? returnLabel : '')
         }
@@ -370,7 +393,8 @@ export class SpaceTravel
         ctx.restore()
         this.mapPlace.textContent = this.surface.name
         this.mapDistance.hidden = false
-        this.mapDistance.textContent = Math.round(Math.hypot(s.x, s.z)) + ' m to return pad'
+        this.mapDistance.textContent = Math.round(Math.hypot(s.x, s.z)) + ' m to pad' +
+            (this.node.depth ? ' · Depth ' + this.node.depth : '')
     }
 
     // Keep the outgoing camera view visible over the first frames in the next local coordinate system.
@@ -396,10 +420,10 @@ export class SpaceTravel
         this.flight ??= new OrbitalFlight()
         this.flight.route = this.route
         this.flight.homeward = this.homeward
-        this.flight.from = this.from
-        this.flight.to = this.to
+        this.flight.from = this.from === 'home' ? 'home' : planetNode(this.from).type
+        this.flight.to = this.to === 'home' ? 'home' : planetNode(this.to).type
         this.flight.start()
-        this.message((SURFACE_NAMES[this.to] ?? this.gate.name) + ' · Steer clear of debris', 'Abort · E')
+        this.message(this.worldName(this.to) + ' · Steer clear of debris', 'Abort · E')
     }
 
     renderCorridor()

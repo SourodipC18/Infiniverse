@@ -81,7 +81,7 @@ export class CinderSurface
         this.eye = new THREE.Vector3()
         this.focus = new THREE.Vector3()
         this.buildGround(profile)
-        this.buildOutpost()
+        this.buildOutpost(profile)
         this.reset()
     }
 
@@ -148,9 +148,19 @@ export class CinderSurface
             place(new THREE.CylinderGeometry(.22,.38,1.8,6), shell, x, .85, z)
             place(new THREE.OctahedronGeometry(.4), beacon, x, 2, z)
         }
-        const ore = new THREE.MeshStandardMaterial({ color: '#ff935c', emissive: '#e85e27', emissiveIntensity: .63 })
-        this.pods = [[2,-37],[-20,-44],[44,64],[64,84],[55,-103]].map(([x,z]) => {
-            const mesh = place(new THREE.DodecahedronGeometry(1.7), ore, x, 1.15, z)
+        this.addVolatilePods([[2,-37],[-20,-44],[44,64],[64,84],[55,-103]],
+            { name: 'Volatile ore · Low-gravity blast', impulse: 6, color: '#ff935c' })
+    }
+
+    addVolatilePods(locations, hazard)
+    {
+        this.hazard = hazard
+        const ore = new THREE.MeshStandardMaterial({ color: hazard.color, emissive: hazard.color, emissiveIntensity: .63 })
+        const geometry = new THREE.DodecahedronGeometry(1.7)
+        this.pods = locations.map(([x, z]) => {
+            const mesh = new THREE.Mesh(geometry, ore)
+            mesh.position.set(x, this.heightAt(x, z) + 1.15, z)
+            this.scene.add(mesh)
             return { x, z, mesh, cooldown: 0 }
         })
         this.debris = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.35,0), ore, 24)
@@ -188,11 +198,11 @@ export class CinderSurface
                 p.cooldown = 15
                 p.mesh.visible = false
                 s.grounded = false
-                s.vy = Math.max(6, s.vy + 4)
+                s.vy = Math.max(this.hazard.impulse, s.vy + 4)
                 s.speed *= .65
                 this.hitTime = 3
                 this.burst = { x: p.x, z: p.z, y: p.mesh.position.y, age: 0 }
-                event = 'Volatile ore · Low-gravity blast'
+                event = this.hazard.name
             }
         }
         for(const p of this.pods) {
@@ -201,6 +211,18 @@ export class CinderSurface
         }
         this.hitTime = Math.max(0, this.hitTime - dt)
         return event
+    }
+
+    dispose()
+    {
+        const resources = new Set()
+        this.scene.traverse(object => {
+            if(object.isInstancedMesh) object.dispose()
+            if(object.geometry) resources.add(object.geometry)
+            if(object.material) resources.add(object.material)
+        })
+        for(const resource of resources) resource.dispose()
+        this.scene.clear()
     }
 
     render(renderer, aspect, dt, altitude = 0, braking = false)

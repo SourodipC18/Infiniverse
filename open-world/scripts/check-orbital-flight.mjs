@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { advanceFlight, OrbitalFlight } from '../sources/Game/World/OrbitalFlight.js'
 import { debrisField, crossedHazard } from '../sources/Game/World/OrbitalHazards.js'
 import { CINDER_GRAVITY, cinderHeight, driveCinder, newSurfaceState } from '../sources/Game/World/CinderSurface.js'
-import { FROST_SEED, FrostSurface, frostProfile } from '../sources/Game/World/FrostSurface.js'
+import { FROST_SEED, FrostSurface, SurveySurface, frostProfile, surveyProfile } from '../sources/Game/World/FrostSurface.js'
 import { FROST_ROUTE, ORBITAL_ROUTES, TRANSFER_LENGTH, laneOffset } from '../sources/Game/World/OrbitalRoutes.js'
 import { SpaceTravel, launchGateway } from '../sources/Game/World/SpaceTravel.js'
+import { ARCHETYPES, planetChildren, planetNode, planetRoute } from '../sources/Game/World/PlanetNetwork.js'
 import { GATEWAYS } from '../sources/Game/World/FrontierLayout.js'
 
 for(const g of GATEWAYS) {
@@ -75,6 +76,52 @@ assert.equal(frost.state.x, 0)
 assert.equal(frost.state.z, 0)
 assert.equal(debrisField(FROST_ROUTE, true)[0].x, -FROST_ROUTE.lanes.at(-1))
 console.log('Seeded terrain, Frostglass survey, revisit and Glacier Passage reversal passed')
+
+const reachedTypes = new Set()
+const testedTypes = new Set()
+const seenSeeds = new Set()
+let generation = [planetNode('cinder')]
+for(let depth = 1; depth <= 8; depth++) {
+    generation = generation.flatMap(node => planetChildren(node.id))
+    for(const node of generation) {
+        assert.equal(node.depth, depth)
+        assert.deepEqual(planetNode(node.id), node)
+        assert.ok(!seenSeeds.has(node.seed))
+        seenSeeds.add(node.seed)
+        assert.ok(planetChildren(node.parentId).some(child => child.id === node.id))
+        reachedTypes.add(node.type)
+        if(testedTypes.has(node.type)) continue
+        testedTypes.add(node.type)
+        const profile = surveyProfile(node)
+        const scanned = new Set()
+        const surface = new SurveySurface(node, scanned)
+        assert.equal(surface.heightAt(0, 0), 0)
+        assert.equal(surface.gravity, ARCHETYPES[node.type].gravity)
+        assert.equal(surface.pods.length, profile.hazard ? 3 : 0)
+        assert.equal(surface.beacons.length, 3)
+        const route = planetRoute(node)
+        assert.deepEqual(planetRoute(planetNode(node.id)), route)
+        const outbound = debrisField(route)
+        const inbound = debrisField(route, true)
+        assert.equal(outbound[0].station + inbound.at(-1).station, TRANSFER_LENGTH)
+        assert.equal(inbound.at(-1).x, -outbound[0].x)
+        const first = profile.landmarks[1]
+        scanned.add(0)
+        surface.dispose()
+        assert.equal(surface.scene.children.length, 0)
+        const regenerated = new SurveySurface(planetNode(node.id), scanned)
+        assert.equal(regenerated.landmarks[1].x, first.x)
+        assert.equal(regenerated.landmarks[1].z, first.z)
+        assert.equal(regenerated.landmarks[1].color, '#81ffdb')
+        assert.equal(regenerated.heightAt(47, -58), profile.heightAt(47, -58))
+        regenerated.dispose()
+    }
+}
+assert.deepEqual(reachedTypes, new Set(Object.keys(ARCHETYPES)))
+const deepAddress = 'cinder' + '/1'.repeat(250)
+assert.equal(planetNode(deepAddress).depth, 250)
+assert.ok(planetChildren(deepAddress).every(node => node.parentId === deepAddress))
+console.log('Six archetypes, 510 deterministic addresses, deep recursion, reversible routes and survey restoration passed')
 
 const field = debrisField()
 for(const h of field)

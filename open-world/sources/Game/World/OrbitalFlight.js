@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu'
 import { OrbitalHazards, crossedHazard } from './OrbitalHazards.js'
+import { ARCHETYPES } from './PlanetNetwork.js'
 import { createHovercraft } from './Hovercraft.js'
 
 import { TRANSFER_LENGTH, laneOffset } from './OrbitalRoutes.js'
@@ -64,9 +65,8 @@ export class OrbitalFlight
         this.destination.add(this.rings)
         this.home = planet(1, '#284e6e', '#92a77a')
         this.home.position.set(-168, -92, -290)
-        this.frost = planet(1, '#2f668f', '#c2f2f1')
-        this.scene.add(this.home, this.frost)
-        this.planets = { home: this.home, cinder: this.destination, frost: this.frost }
+        this.scene.add(this.home)
+        this.planets = { home: this.home, cinder: this.destination }
         const geo = new THREE.OctahedronGeometry(1)
         const material = new THREE.MeshBasicMaterial({ color: '#a3dedb' })
         this.buoys = Array.from({ length: 16 }, () => {
@@ -88,6 +88,13 @@ export class OrbitalFlight
     {
         this.state = { distance, speed: CRUISE, x: 0, lateralSpeed: 0, shields: 3 }
         this.hazards.reset(this.route, this.homeward, distance)
+        for(const type of [this.from, this.to]) {
+            if(!type || this.planets[type]) continue
+            const { ground, ridges } = ARCHETYPES[type]
+            const globe = planet(1, ground, ridges)
+            this.planets[type] = globe
+            this.scene.add(globe)
+        }
         this.scene.background.set(this.route.sky)
         this.buoys[0].material.color.set(this.route.light)
         this.belt.material.color.set(this.route.dust)
