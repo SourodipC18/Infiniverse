@@ -148,6 +148,7 @@ for(const boost of [false, true])
 }
 
 const trip = Object.create(SpaceTravel.prototype)
+trip.game = { quality: { level: 0 } }
 trip.surveys = new Map()
 trip.message = trip.blendView = () => {}
 trip.to = 'cinder/1'
@@ -173,3 +174,39 @@ trip.prepareDestination()
 assert.equal(trip.pending, null)
 trip.surface.dispose()
 console.log('Incremental destination preparation, landing reuse and abort cleanup passed')
+
+for(const level of [0, 1]) {
+    const travel = Object.assign(Object.create(SpaceTravel.prototype), {
+        game: { quality: { level } }, surveys: new Map(), message() {}, blendView() {}
+    })
+    const visit = id => {
+        travel.to = id
+        for(let i = 0; i < 60; i++) travel.prepareDestination()
+        travel.landOnSurface(id, true)
+        assert.equal(travel.pending, null)
+        return travel.surface
+    }
+    const basin = visit('cinder')
+    const ice = visit('cinder/0')
+    const ground = ice.scene.children.find(mesh => mesh.geometry?.type === 'PlaneGeometry').geometry
+    assert.equal(ground.index.count / 3, 2 * (level ? 128 : 208) ** 2)
+    ice.markScanned(ice.beacons[0])
+    for(let i = 0; i < 32; i++) {
+        assert.equal(visit('cinder'), basin)
+        assert.equal(visit('cinder/0'), ice)
+        assert.equal(ice.scanned.size, 1)
+    }
+    travel.to = 'cinder/0/1'
+    travel.prepareDestination()
+    assert.equal(basin.scene.children.length, 0)
+    assert.equal(travel.cached, null)
+    travel.discardDestination()
+    assert.equal(travel.surface, ice)
+    assert.equal(travel.surveys.has(travel.to), false)
+    const rebuilt = visit('cinder')
+    assert.notEqual(rebuilt, basin)
+    assert.equal(travel.cached.surface, ice)
+    rebuilt.dispose()
+    ice.dispose()
+}
+console.log('Both quality tiers passed 64 cached return legs, eviction, abort, and rebuild checks')

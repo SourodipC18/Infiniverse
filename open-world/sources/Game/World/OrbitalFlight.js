@@ -16,21 +16,32 @@ export function advanceFlight(flight, input, dt)
     flight.distance = Math.min(TRANSFER_LENGTH, flight.distance + flight.speed * dt)
 }
 
-function planet(radius, shade, light)
+function planetMesh(shade, light, detail)
 {
-    const geo = new THREE.IcosahedronGeometry(radius, 5)
+    const geo = new THREE.IcosahedronGeometry(1, detail)
     const points = geo.getAttribute('position')
-    const colors = []
+    const colors = new Float32Array(points.count * 3)
+    const tint = new THREE.Color()
     const dark = new THREE.Color(shade), bright = new THREE.Color(light)
     for(let i = 0; i < points.count; i++)
     {
-        const y = points.getY(i) / radius, x = points.getX(i) / radius
+        const y = points.getY(i), x = points.getX(i)
         const stripe = Math.sin(22 * y + 3 * Math.sin(x * 3 + y * 8))
-        const tint = dark.clone().lerp(bright, 0.12 + 0.85 * THREE.MathUtils.smoothstep(stripe, -1, 1))
-        colors.push(tint.r, tint.g, tint.b)
+        tint.copy(dark).lerp(bright, 0.12 + 0.85 * THREE.MathUtils.smoothstep(stripe, -1, 1))
+        tint.toArray(colors, i * 3)
     }
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-    return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }))
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }))
+}
+
+function planet(shade, light)
+{
+    const globe = new THREE.LOD()
+    globe.addLevel(planetMesh(shade, light, 5), 0)
+    globe.addLevel(planetMesh(shade, light, 2), 1)
+    // Orbital globes change apparent size by scaling in place.
+    globe.autoUpdate = false
+    return globe
 }
 
 export class OrbitalFlight
@@ -57,13 +68,13 @@ export class OrbitalFlight
         const stars = new THREE.BufferGeometry()
         stars.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
         this.scene.add(new THREE.Points(stars, new THREE.PointsMaterial({ size: 2.9, color: '#ebe4ff' })))
-        this.destination = planet(1, '#654b85', '#dd966b')
+        this.destination = planet('#654b85', '#dd966b')
         this.scene.add(this.destination)
         this.rings = new THREE.Mesh(new THREE.RingGeometry(1.34, 1.83, 96),
             new THREE.MeshBasicMaterial({ color: '#c4a6b0', transparent: true, opacity: .43, side: THREE.DoubleSide }))
         this.rings.rotation.set(1.23, .21, -.29)
         this.destination.add(this.rings)
-        this.home = planet(1, '#284e6e', '#92a77a')
+        this.home = planet('#284e6e', '#92a77a')
         this.home.position.set(-168, -92, -290)
         this.scene.add(this.home)
         this.planets = { home: this.home, cinder: this.destination }
@@ -91,7 +102,7 @@ export class OrbitalFlight
         for(const type of [this.from, this.to]) {
             if(!type || this.planets[type]) continue
             const { ground, ridges } = ARCHETYPES[type]
-            const globe = planet(1, ground, ridges)
+            const globe = planet(ground, ridges)
             this.planets[type] = globe
             this.scene.add(globe)
         }
@@ -138,6 +149,11 @@ export class OrbitalFlight
         destination.scale.setScalar(26 + 156 * fraction ** 2 + 304 * fraction ** 24)
         departure.scale.setScalar(95)
         departure.position.set(-168, -92 - 200 * fraction, -290)
+        for(const globe of [departure, destination]) {
+            const distant = globe.scale.x / this.camera.position.distanceTo(globe.position) < .15
+            globe.levels[0].object.visible = !distant
+            globe.levels[1].object.visible = distant
+        }
         this.buoys.forEach((mesh, i) => {
             const ahead = ((Math.floor(i / 2) * 55 - distance) % 440 + 440) % 440 - 10
             mesh.position.set((i % 2 ? 39 : -39) + laneOffset(this.route, distance, ahead, this.homeward), -3, -ahead)

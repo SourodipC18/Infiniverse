@@ -29,6 +29,7 @@ export class SpaceTravel
         this.button = this.panel.querySelector('button')
         this.onward = [...this.panel.querySelectorAll('.orbital-onward')]
         this.surveys = new Map()
+        this.cached = null
         this.onward.forEach((button, branch) => {
             button.addEventListener('keydown', event => {
                 if(event.key === 'Enter') event.stopPropagation()
@@ -155,6 +156,10 @@ export class SpaceTravel
     launch(gate)
     {
         const { world, inputs, physicalVehicle, view } = this.game
+        if(this.cached && this.cachedLevel !== this.game.quality.level) {
+            this.cached.surface.dispose()
+            this.cached = null
+        }
         this.approachGate = null
         this.gate = gate
         this.route = ORBITAL_ROUTES[gate.road.id]
@@ -206,7 +211,7 @@ export class SpaceTravel
         inputs.filters.add('wandering')
         this.mode = 'home'
         this.panel.hidden = true
-        this.surface?.dispose()
+        if(this.surface) this.cacheSurface()
         this.surface = null
     }
 
@@ -313,11 +318,13 @@ export class SpaceTravel
 
     prepareDestination()
     {
-        if(this.to === 'home' || this.pending?.surface) return
+        if(this.to === 'home' || this.cached?.id === this.to || this.pending?.surface) return
         if(!this.pending) {
+            this.cached?.surface.dispose()
+            this.cached = null
             const node = planetNode(this.to)
             const profile = this.to === 'cinder' ? {} : surveyProfile(node)
-            this.pending = { node, work: prepareGround(profile), scanned: this.surveys.get(this.to) ?? new Set() }
+            this.pending = { node, work: prepareGround(profile, this.game.quality.level === 1), scanned: this.surveys.get(this.to) ?? new Set() }
         }
         const pending = this.pending
         const batch = pending.work.next()
@@ -335,6 +342,13 @@ export class SpaceTravel
         this.pending = null
     }
 
+    cacheSurface()
+    {
+        this.cached?.surface.dispose()
+        this.cachedLevel = this.game.quality.level
+        this.cached = { id: this.surfaceId, surface: this.surface }
+    }
+
     arrive()
     {
         if(this.to === 'home') this.beginDescent()
@@ -348,11 +362,15 @@ export class SpaceTravel
         if(prepared) this.pending = null
         else this.discardDestination()
         if(!this.surface || id !== this.surfaceId) {
-            this.surface?.dispose()
+            const cached = this.cached?.id === id ? this.cached.surface : null
+            if(cached) this.cached = null
+            if(this.surface) this.cacheSurface()
             this.node = planetNode(id)
             this.children = planetChildren(id)
             if(!this.surveys.has(id)) this.surveys.set(id, prepared?.scanned ?? new Set())
-            this.surface = prepared?.surface ?? (id === 'cinder' ? new CinderSurface() : new SurveySurface(this.node, this.surveys.get(id)))
+            const lowDetail = this.game.quality.level === 1
+            this.surface = cached ?? prepared?.surface ?? (id === 'cinder' ? new CinderSurface({ lowDetail })
+                : new SurveySurface(this.node, this.surveys.get(id), undefined, lowDetail))
             this.surfaceId = id
         }
         this.noticeUntil = 0

@@ -71,11 +71,18 @@ Stop inside the illuminated pad at Cinder Basin. Press **F** for Frostglass Reac
 
 The six procedural archetypes are **Ice Shelf**, **Basalt Highlands**, **Salt Flats**, **Volcanic Rifts**, **Dune Sea**, and **Crystal Hollow**. Each has its own terrain, gravity, traction, atmosphere, and formations. Some have volatile hazards. The local map shows the launch pad, three survey beacons, and your depth in the network. The survey instructions tell you whether to drive near a beacon, stop next to it, or visit the beacons in order.
 
-Each branch has a stable address and seed. Return along the same route to find the same terrain and landmarks. Visited destinations show **Revisit**, and survey progress carries across revisits during the same browser session. The game regenerates the surface on arrival and releases the previous surface's 3D resources.
+Each branch has a stable address and seed. Return along the same route to find the same terrain and landmarks. Visited destinations show **Revisit**, and survey progress carries across revisits during the same browser session.
 
-### Phase 5.1 destination terrain preloading
+### Phase 5 streaming and performance
 
-During an orbital transfer, the game prepares the destination terrain across flight frames. Landing reuses the prepared surface. Aborting discards it, and returning home skips preloading because the island already exists. The orbital flight checks cover early and late aborts, landing reuse, and survey state.
+| Feature | What happens during play |
+| --- | --- |
+| Destination preloading | A new planet's ground is built in batches during flight. Landing uses the prepared surface. Aborting releases the unfinished destination. |
+| Return-trip cache | The last surface stays available for an immediate return. Flying to a third planet releases the older scene's meshes, materials and instance buffers. Survey records survive eviction for the session. |
+| Level of detail | Low quality, the default on phones, draws 32,768 ground triangles per planet. High draws 86,528. Both use the same height and collision functions. Distant orbital globes use a simpler mesh and switch to full detail as they approach. |
+| Rendering | Planetary ground and orbital globes use diffuse vertex-colour shading. The vehicle keeps its reflective materials. |
+
+To exercise the cache, launch from South Gateway, land at Cinder Basin, fly to Frostglass Reach, then return to Cinder and visit Frostglass again. From `open-world`, run `node scripts/check-orbital-flight.mjs` to check cache reuse across 64 return legs per quality setting, eviction on a new branch, survey restoration and aborted transfers.
 
 ### How to run these development prompts
 

@@ -59,10 +59,11 @@ export function driveCinder(s, input, dt, heightAt = cinderHeight, gravity = CIN
 }
 
 // Yield between terrain batches so the transfer can keep accepting input.
-export function* prepareGround(profile)
+export function* prepareGround(profile, lowDetail = false)
 {
     const heightAt = profile.heightAt ?? cinderHeight
-    const geo = new THREE.PlaneGeometry(680, 680, 208, 208).rotateX(-Math.PI / 2)
+    const segments = lowDetail ? 128 : 208
+    const geo = new THREE.PlaneGeometry(680, 680, segments, segments).rotateX(-Math.PI / 2)
     const pos = geo.attributes.position, colors = new Float32Array(pos.count * 3)
     const rust = new THREE.Color(profile.ground ?? '#aa6459'), ochre = new THREE.Color(profile.ridges ?? '#e0b48d')
     const tint = new THREE.Color()
@@ -111,12 +112,12 @@ export class CinderSurface
     {
         let geo = preparedGround
         if(!geo) {
-            const work = prepareGround(profile)
+            const work = prepareGround(profile, profile.lowDetail)
             let result = work.next()
             while(!result.done) result = work.next()
             geo = result.value
         }
-        this.scene.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true })))
+        this.scene.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })))
         // A common mesh for the mesas keeps the skyline cheap on mobile GPUs.
         const mesas = new THREE.InstancedMesh(new THREE.CylinderGeometry(.56, 1, 1, 7),
             new THREE.MeshStandardMaterial({ color: profile.cliffs ?? '#925c68', flatShading: true }), 65)
