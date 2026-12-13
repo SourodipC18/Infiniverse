@@ -58,9 +58,31 @@ export function driveCinder(s, input, dt, heightAt = cinderHeight, gravity = CIN
     }
 }
 
+// Yield between terrain batches so the transfer can keep accepting input.
+export function* prepareGround(profile)
+{
+    const heightAt = profile.heightAt ?? cinderHeight
+    const geo = new THREE.PlaneGeometry(680, 680, 208, 208).rotateX(-Math.PI / 2)
+    const pos = geo.attributes.position, colors = new Float32Array(pos.count * 3)
+    const rust = new THREE.Color(profile.ground ?? '#aa6459'), ochre = new THREE.Color(profile.ridges ?? '#e0b48d')
+    const tint = new THREE.Color()
+    for(let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), z = pos.getZ(i), h = heightAt(x, z)
+        pos.setY(i, h)
+        const strata = Math.sin(h * .83 + z * .014 + .9 * Math.sin(x * .1))
+        tint.copy(rust).lerp(ochre, .18 + .6 * THREE.MathUtils.smoothstep(strata, -.9, .8))
+        tint.toArray(colors, i * 3)
+        if((i + 1) % 1024 === 0) yield
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    yield
+    geo.computeVertexNormals()
+    return geo
+}
+
 export class CinderSurface
 {
-    constructor(profile = {})
+    constructor(profile = {}, preparedGround)
     {
         this.name = profile.name ?? 'Cinder Basin'
         this.landmarks = profile.landmarks ?? LANDMARKS
@@ -80,26 +102,20 @@ export class CinderSurface
         this.scene.add(this.craft)
         this.eye = new THREE.Vector3()
         this.focus = new THREE.Vector3()
-        this.buildGround(profile)
+        this.buildGround(profile, preparedGround)
         this.buildOutpost(profile)
         this.reset()
     }
 
-    buildGround(profile)
+    buildGround(profile, preparedGround)
     {
-        const geo = new THREE.PlaneGeometry(680, 680, 208, 208).rotateX(-Math.PI / 2)
-        const pos = geo.attributes.position, colors = []
-        const rust = new THREE.Color(profile.ground ?? '#aa6459'), ochre = new THREE.Color(profile.ridges ?? '#e0b48d')
-        const tint = new THREE.Color()
-        for(let i = 0; i < pos.count; i++) {
-            const x = pos.getX(i), z = pos.getZ(i), h = this.heightAt(x, z)
-            pos.setY(i, h)
-            const strata = Math.sin(h * .83 + z * .014 + .9 * Math.sin(x * .1))
-            tint.copy(rust).lerp(ochre, .18 + .6 * THREE.MathUtils.smoothstep(strata, -.9, .8))
-            colors.push(tint.r, tint.g, tint.b)
+        let geo = preparedGround
+        if(!geo) {
+            const work = prepareGround(profile)
+            let result = work.next()
+            while(!result.done) result = work.next()
+            geo = result.value
         }
-        geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-        geo.computeVertexNormals()
         this.scene.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true })))
         // A common mesh for the mesas keeps the skyline cheap on mobile GPUs.
         const mesas = new THREE.InstancedMesh(new THREE.CylinderGeometry(.56, 1, 1, 7),

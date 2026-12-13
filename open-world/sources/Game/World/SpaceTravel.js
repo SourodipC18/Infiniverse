@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu'
 import { ORBITAL_ROUTES, TRANSFER_LENGTH, laneCenter } from './OrbitalRoutes.js'
 import { OrbitalFlight } from './OrbitalFlight.js'
-import { CinderSurface, BASIN_RADIUS } from './CinderSurface.js'
-import { SurveySurface } from './FrostSurface.js'
+import { CinderSurface, prepareGround, BASIN_RADIUS } from './CinderSurface.js'
+import { SurveySurface, surveyProfile } from './FrostSurface.js'
 import { planetChildren, planetNode, planetRoute } from './PlanetNetwork.js'
 import { GATEWAYS } from './FrontierLayout.js'
 
@@ -183,6 +183,7 @@ export class SpaceTravel
 
     beginDescent()
     {
+        this.discardDestination()
         const fromOrbit = this.mode === 'orbit'
         if(fromOrbit) this.blendView()
         this.landingHeading = fromOrbit ? this.gate.heading + Math.PI : this.game.physicalVehicle.yRotation
@@ -265,6 +266,7 @@ export class SpaceTravel
     fly(dt)
     {
         const input = this.controls()
+        this.prepareDestination()
         const hit = this.flight.tick(input, dt)
         if(hit)
             this.message((hit.meteor ? 'Meteor strike' : 'Asteroid impact') + ' · Shields ' + this.flight.state.shields + '/3', 'Abort · E')
@@ -309,6 +311,30 @@ export class SpaceTravel
         this.mapDistance.textContent = ((1 - progress) * TRANSFER_LENGTH / 1000).toFixed(2) + ' km to ' + this.worldName(this.to)
     }
 
+    prepareDestination()
+    {
+        if(this.to === 'home' || this.pending?.surface) return
+        if(!this.pending) {
+            const node = planetNode(this.to)
+            const profile = this.to === 'cinder' ? {} : surveyProfile(node)
+            this.pending = { node, work: prepareGround(profile), scanned: this.surveys.get(this.to) ?? new Set() }
+        }
+        const pending = this.pending
+        const batch = pending.work.next()
+        if(batch.done) {
+            pending.surface = pending.node.id === 'cinder' ? new CinderSurface({}, batch.value)
+                : new SurveySurface(pending.node, pending.scanned, batch.value)
+            pending.work = null
+        }
+    }
+
+    discardDestination()
+    {
+        this.pending?.work?.return()
+        this.pending?.surface?.dispose()
+        this.pending = null
+    }
+
     arrive()
     {
         if(this.to === 'home') this.beginDescent()
@@ -318,12 +344,15 @@ export class SpaceTravel
     landOnSurface(id, fromOrbit)
     {
         if(fromOrbit) this.blendView()
+        const prepared = this.pending?.node.id === id && this.pending.surface ? this.pending : null
+        if(prepared) this.pending = null
+        else this.discardDestination()
         if(!this.surface || id !== this.surfaceId) {
             this.surface?.dispose()
             this.node = planetNode(id)
             this.children = planetChildren(id)
-            if(!this.surveys.has(id)) this.surveys.set(id, new Set())
-            this.surface = id === 'cinder' ? new CinderSurface() : new SurveySurface(this.node, this.surveys.get(id))
+            if(!this.surveys.has(id)) this.surveys.set(id, prepared?.scanned ?? new Set())
+            this.surface = prepared?.surface ?? (id === 'cinder' ? new CinderSurface() : new SurveySurface(this.node, this.surveys.get(id)))
             this.surfaceId = id
         }
         this.noticeUntil = 0

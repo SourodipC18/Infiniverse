@@ -73,6 +73,10 @@ The six procedural archetypes are **Ice Shelf**, **Basalt Highlands**, **Salt Fl
 
 Each branch has a stable address and seed. Return along the same route to find the same terrain and landmarks. Visited destinations show **Revisit**, and survey progress carries across revisits during the same browser session. The game regenerates the surface on arrival and releases the previous surface's 3D resources.
 
+### Phase 5.1 destination terrain preloading
+
+During an orbital transfer, the game prepares the destination terrain across flight frames. Landing reuses the prepared surface. Aborting discards it, and returning home skips preloading because the island already exists. The orbital flight checks cover early and late aborts, landing reuse, and survey state.
+
 ### How to run these development prompts
 
 Copy the shared instructions and **one numbered prompt** into the development session for the active Infiniverse checkout. Run the prompts in order. Each one starts from the last accepted milestone and ends with a result you can playtest.
@@ -306,7 +310,7 @@ The minimap is schematic. The heading arrow and distance point to the next unlit
 
 ## Vercel
 
-[Open the public Phase 3 build](https://infiniverse-iota.vercel.app/). Press **M** to select a highway gateway, then **E** on the launch apron to begin orbital travel.
+[Open the public game](https://infiniverse-iota.vercel.app/). Press **M** to select a highway gateway, then **E** on the launch apron to begin orbital travel.
 
 ## Assets
 

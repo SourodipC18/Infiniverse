@@ -33,9 +33,9 @@ export function surveyProfile(node)
 
 export class SurveySurface extends CinderSurface
 {
-    constructor(node, scanned = new Set())
+    constructor(node, scanned = new Set(), preparedGround)
     {
-        super(surveyProfile(node))
+        super(surveyProfile(node), preparedGround)
         this.scanned = scanned
         this.surveyRule = ARCHETYPES[node.type].survey
         this.surveyInstruction = this.surveyRule === 'park' ? 'Stop near each beacon'

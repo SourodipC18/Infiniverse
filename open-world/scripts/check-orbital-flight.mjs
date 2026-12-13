@@ -146,3 +146,30 @@ for(const boost of [false, true])
     assert.equal(flight.x, -34)
     console.log(boost ? 'Boost' : 'Cruise', seconds.toFixed(2), 'seconds')
 }
+
+const trip = Object.create(SpaceTravel.prototype)
+trip.surveys = new Map()
+trip.message = trip.blendView = () => {}
+trip.to = 'cinder/1'
+trip.prepareDestination()
+assert.ok(trip.pending.work && !trip.pending.surface)
+trip.discardDestination()
+assert.equal(trip.pending, null)
+for(let i = 0; i < 60; i++) trip.prepareDestination()
+const staged = trip.pending.surface
+assert.ok(staged && !trip.surveys.has(trip.to))
+trip.landOnSurface(trip.to, true)
+assert.equal(trip.surface, staged)
+assert.equal(trip.surveys.get(trip.to), staged.scanned)
+trip.to = 'cinder/1/0'
+for(let i = 0; i < 60; i++) trip.prepareDestination()
+const aborted = trip.pending.surface
+trip.landOnSurface('cinder/1', true)
+assert.equal(aborted.scene.children.length, 0)
+assert.equal(trip.surface, staged)
+assert.equal(trip.surveys.has(trip.to), false)
+trip.to = 'home'
+trip.prepareDestination()
+assert.equal(trip.pending, null)
+trip.surface.dispose()
+console.log('Incremental destination preparation, landing reuse and abort cleanup passed')
