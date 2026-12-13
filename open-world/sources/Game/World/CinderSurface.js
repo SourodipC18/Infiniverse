@@ -25,13 +25,13 @@ export function newSurfaceState()
     return { x: 0, z: 0, y: .68, vy: 0, heading: 0, speed: 0, grounded: true }
 }
 
-export function driveCinder(s, input, dt)
+export function driveCinder(s, input, dt, heightAt = cinderHeight, gravity = CINDER_GRAVITY, traction = 1)
 {
     if(dt <= 0) return
     const target = input.brake ? (input.reverse ? -12 : 0) : input.boost ? 500 / 3.6 : input.drive ? 38 : 0
     const acceleration = input.brake ? 42 : input.boost ? 44 : input.drive ? 17 : 8
-    s.speed += THREE.MathUtils.clamp(target - s.speed, -acceleration * dt, acceleration * dt)
-    s.heading -= input.steer * Math.sign(s.speed) * Math.min(1, Math.abs(s.speed) / 4) * dt * 1.4
+    s.speed += THREE.MathUtils.clamp(target - s.speed, -acceleration * traction * dt, acceleration * traction * dt)
+    s.heading -= input.steer * Math.sign(s.speed) * Math.min(1, Math.abs(s.speed) / 4) * dt * 1.4 * traction
     const dx = -Math.sin(s.heading) * s.speed * dt, dz = -Math.cos(s.heading) * s.speed * dt
     s.x += dx
     s.z += dz
@@ -43,13 +43,13 @@ export function driveCinder(s, input, dt)
         s.heading = Math.atan2(s.x, s.z)
         s.speed = 4
     }
-    const floor = cinderHeight(s.x, s.z) + .68
+    const floor = heightAt(s.x, s.z) + .68
     if(s.grounded) {
         const rise = (floor - s.y) / dt
-        if(rise < s.vy - CINDER_GRAVITY * dt - .12) s.grounded = false
+        if(rise < s.vy - gravity * dt - .12) s.grounded = false
         else s.vy = rise
     }
-    s.vy -= CINDER_GRAVITY * dt
+    s.vy -= gravity * dt
     s.y += s.vy * dt
     if(s.grounded || s.y <= floor) {
         s.y = floor
@@ -60,33 +60,39 @@ export function driveCinder(s, input, dt)
 
 export class CinderSurface
 {
-    constructor()
+    constructor(profile = {})
     {
+        this.name = profile.name ?? 'Cinder Basin'
+        this.landmarks = profile.landmarks ?? LANDMARKS
+        this.heightAt = profile.heightAt ?? cinderHeight
+        this.gravity = profile.gravity ?? CINDER_GRAVITY
+        this.traction = profile.traction ?? 1
+        this.hint = profile.hint ?? 'Follow the lamps to the survey domes'
         this.scene = new THREE.Scene()
-        this.scene.background = new THREE.Color('#a87c9b')
-        this.scene.fog = new THREE.FogExp2('#bd8d9d', .0036)
+        this.scene.background = new THREE.Color(profile.sky ?? '#a87c9b')
+        this.scene.fog = new THREE.FogExp2(profile.fog ?? '#bd8d9d', .0036)
         this.camera = new THREE.PerspectiveCamera(54, 1, .1, 1500)
-        this.scene.add(new THREE.HemisphereLight('#fff0da', '#9c789e', 2))
-        const sun = new THREE.DirectionalLight('#ffdaac', 2.3)
+        this.scene.add(new THREE.HemisphereLight(profile.light ?? '#fff0da', profile.shade ?? '#9c789e', 2))
+        const sun = new THREE.DirectionalLight(profile.light ?? '#ffdaac', 2.3)
         sun.position.set(-80, 55, 16)
         this.scene.add(sun)
         this.craft = createHovercraft()
         this.scene.add(this.craft)
         this.eye = new THREE.Vector3()
         this.focus = new THREE.Vector3()
-        this.buildGround()
+        this.buildGround(profile)
         this.buildOutpost()
         this.reset()
     }
 
-    buildGround()
+    buildGround(profile)
     {
         const geo = new THREE.PlaneGeometry(680, 680, 208, 208).rotateX(-Math.PI / 2)
         const pos = geo.attributes.position, colors = []
-        const rust = new THREE.Color('#aa6459'), ochre = new THREE.Color('#e0b48d')
+        const rust = new THREE.Color(profile.ground ?? '#aa6459'), ochre = new THREE.Color(profile.ridges ?? '#e0b48d')
         const tint = new THREE.Color()
         for(let i = 0; i < pos.count; i++) {
-            const x = pos.getX(i), z = pos.getZ(i), h = cinderHeight(x, z)
+            const x = pos.getX(i), z = pos.getZ(i), h = this.heightAt(x, z)
             pos.setY(i, h)
             const strata = Math.sin(h * .83 + z * .014 + .9 * Math.sin(x * .1))
             tint.copy(rust).lerp(ochre, .18 + .6 * THREE.MathUtils.smoothstep(strata, -.9, .8))
@@ -97,13 +103,13 @@ export class CinderSurface
         this.scene.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true })))
         // A common mesh for the mesas keeps the skyline cheap on mobile GPUs.
         const mesas = new THREE.InstancedMesh(new THREE.CylinderGeometry(.56, 1, 1, 7),
-            new THREE.MeshStandardMaterial({ color: '#925c68', flatShading: true }), 65)
+            new THREE.MeshStandardMaterial({ color: profile.cliffs ?? '#925c68', flatShading: true }), 65)
         const o = new THREE.Object3D()
         for(let i = 0; i < mesas.count; i++) {
             const a = i * 2.39996, r = 295 + 34 * Math.sin(i * 3.2)
             const x = Math.cos(a) * r, z = Math.sin(a) * r
             const height = 17 + 32 * (.5 + .5 * Math.cos(i * 1.3))
-            o.position.set(x, cinderHeight(x, z) + height * .37, z)
+            o.position.set(x, this.heightAt(x, z) + height * .37, z)
             o.rotation.y = a
             o.scale.set(18 + i % 23, height, 17 + i % 13)
             o.updateMatrix()
@@ -120,7 +126,7 @@ export class CinderSurface
         const beacon = new THREE.MeshBasicMaterial({ color: '#a5f2e7' })
         const place = (geo, material, x, height, z, radius = 0) => {
             const mesh = new THREE.Mesh(geo, material)
-            mesh.position.set(x, cinderHeight(x, z) + height, z)
+            mesh.position.set(x, this.heightAt(x, z) + height, z)
             this.scene.add(mesh)
             if(radius) this.solids.push({ x, z, radius, top: mesh.position.y + radius, mesh })
             return mesh
@@ -159,7 +165,7 @@ export class CinderSurface
         this.state = newSurfaceState()
         this.hitTime = 0
         this.burst = null
-        this.debris.visible = false
+        if(this.debris) this.debris.visible = false
         for(const p of this.pods) { p.cooldown = 0; p.mesh.visible = true }
         this.camera.position.set(0, 7, 15)
     }
@@ -171,7 +177,7 @@ export class CinderSurface
         let event = ''
         for(let i = 0; i < steps; i++) {
             const s = this.state, prevX = s.x, prevZ = s.z
-            driveCinder(s, input, dt / steps)
+            driveCinder(s, input, dt / steps, this.heightAt, this.gravity, this.traction)
             for(const solid of this.solids) {
                 if(s.y > solid.top + 1 || Math.hypot(s.x - solid.x, s.z - solid.z) > solid.radius + 1.4) continue
                 s.x = prevX; s.z = prevZ; s.speed *= -.3
@@ -217,7 +223,7 @@ export class CinderSurface
             for(let i = 0; i < this.debris.count && this.debris.visible; i++) {
                 const a = i * 2.4, t = b.age
                 this.particle.position.set(b.x + Math.cos(a) * t * (4 + i % 4),
-                    b.y + (4 + i % 5) * t - .5 * CINDER_GRAVITY * t * t, b.z + Math.sin(a) * t * (4 + i % 4))
+                    b.y + (4 + i % 5) * t - .5 * this.gravity * t * t, b.z + Math.sin(a) * t * (4 + i % 4))
                 this.particle.scale.setScalar(Math.max(.05, 1 - t / 2.6))
                 this.particle.updateMatrix()
                 this.debris.setMatrixAt(i, this.particle.matrix)

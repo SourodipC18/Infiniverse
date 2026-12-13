@@ -6,7 +6,7 @@ A browser exploration game, beginning with a 1 × 1 km alien island, a hovercraf
 
 ## Current status
 
-**[Play INFINIVERSE on Vercel](https://infiniverse-iota.vercel.app/).** Explore the starting planet, launch from any highway gateway, and fly to Cinder Basin. Anyone can play without a Vercel account.
+**[Play INFINIVERSE on Vercel](https://infiniverse-iota.vercel.app/).** Explore the starting planet, launch from any highway gateway, then fly to Cinder Basin and Frostglass Reach. Anyone can play without a Vercel account.
 
 Read the [Phase 1 game design](docs/PHASE_1_GAME_DESIGN.md) for the map layout, controls, ocean wrapping, hazards, respawn rules, architecture, and acceptance checks.
 
@@ -64,6 +64,12 @@ Drive to the launch apron at the end of any 2 km highway, or press **M** and sel
 | 3.5 | Follow Lantern Passage from the east, Polar Arc from the north, Quarry Belt from the west, or Solar Reach from the south. Each has its own marked lane, lighting and obstacle layout. |
 
 In flight, **A/D** or the arrow keys steer, **W** increases cruise speed, **B/S** brakes, and **Shift** boosts. The on-screen action button offers abort or retry when available. Run `node scripts/check-orbital-flight.mjs` from `open-world` to check route reversal, gravity, collision detection and transfer times.
+
+### Phase 4.1 onward travel
+
+Stop on the illuminated pad at Cinder Basin and press **F** or select **Launch to Frostglass**. Fly through Glacier Passage to Frostglass Reach, a seeded ice world with stronger gravity and reduced traction. The minimap marks three survey beacons. Drive close to each beacon to record it. Survey progress carries over when revisiting during the same session.
+
+Return to the Frostglass pad and press **E** to fly back to Cinder. From Cinder, press **E** on the pad to launch toward the original highway gateway. Phase 4.1 adds the first new world and onward route.
 
 ### How to run these development prompts
 

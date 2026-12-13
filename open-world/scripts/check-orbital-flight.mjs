@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { advanceFlight, OrbitalFlight } from '../sources/Game/World/OrbitalFlight.js'
 import { debrisField, crossedHazard } from '../sources/Game/World/OrbitalHazards.js'
 import { CINDER_GRAVITY, cinderHeight, driveCinder, newSurfaceState } from '../sources/Game/World/CinderSurface.js'
-import { ORBITAL_ROUTES, TRANSFER_LENGTH, laneOffset } from '../sources/Game/World/OrbitalRoutes.js'
+import { FROST_SEED, FrostSurface, frostProfile } from '../sources/Game/World/FrostSurface.js'
+import { FROST_ROUTE, ORBITAL_ROUTES, TRANSFER_LENGTH, laneOffset } from '../sources/Game/World/OrbitalRoutes.js'
 import { SpaceTravel, launchGateway } from '../sources/Game/World/SpaceTravel.js'
 import { GATEWAYS } from '../sources/Game/World/FrontierLayout.js'
 
@@ -49,6 +50,31 @@ assert.ok(airborne.y > 11)
 for(let frame = 0; frame < 600; frame++) driveCinder(airborne, { steer: 0 }, 1 / 60)
 assert.equal(airborne.grounded, true)
 assert.equal(airborne.y, cinderHeight(0, 0) + .68)
+
+const frost = new FrostSurface()
+const original = frostProfile(FROST_SEED)
+const sameSeed = frostProfile(FROST_SEED)
+const differentSeed = frostProfile(FROST_SEED + 1)
+assert.deepEqual(sameSeed.landmarks, original.landmarks)
+assert.notDeepEqual(differentSeed.landmarks, original.landmarks)
+for(const [x, z] of [[0, 0], [42, 87], [-117, 34]]) {
+    assert.equal(sameSeed.heightAt(x, z), original.heightAt(x, z))
+    assert.ok(Number.isFinite(differentSeed.heightAt(x, z)))
+}
+assert.notEqual(sameSeed.heightAt(42, 87), differentSeed.heightAt(42, 87))
+assert.ok(frost.gravity > CINDER_GRAVITY && frost.traction < 1)
+for(const site of frost.landmarks.slice(1)) {
+    const x = site.x + 5, z = site.z
+    Object.assign(frost.state, { x, z, y: frost.heightAt(x, z) + .68 })
+    frost.tick({ steer: 0 }, 1 / 60)
+}
+assert.equal(frost.scanned.size, 3)
+frost.reset()
+assert.equal(frost.scanned.size, 3)
+assert.equal(frost.state.x, 0)
+assert.equal(frost.state.z, 0)
+assert.equal(debrisField(FROST_ROUTE, true)[0].x, -FROST_ROUTE.lanes.at(-1))
+console.log('Seeded terrain, Frostglass survey, revisit and Glacier Passage reversal passed')
 
 const field = debrisField()
 for(const h of field)

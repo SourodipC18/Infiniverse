@@ -12,6 +12,12 @@ export const ORBITAL_ROUTES = {
         lanes: [16,-15,2,23,-18,0,17,-23,4,20,-8], meteorEvery: 3 }
 }
 
+export const FROST_ROUTE = {
+    name: 'Glacier Passage', sky: '#0d192e', light: '#b5ebff', dust: '#7295bd',
+    bend: 56, waves: 3, phase: .7, belt: -.37,
+    lanes: [12, -14, 0, 17, -19, 3, 21, -16, -3, 19, 0], meteorEvery: 4
+}
+
 export function laneCenter(route, station)
 {
     return route.bend * Math.sin(station / TRANSFER_LENGTH * Math.PI * 2 * route.waves + route.phase)

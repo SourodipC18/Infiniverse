@@ -1,10 +1,12 @@
 import * as THREE from 'three/webgpu'
-import { ORBITAL_ROUTES, TRANSFER_LENGTH, laneCenter } from './OrbitalRoutes.js'
+import { ORBITAL_ROUTES, FROST_ROUTE, TRANSFER_LENGTH, laneCenter } from './OrbitalRoutes.js'
 import { OrbitalFlight } from './OrbitalFlight.js'
-import { CinderSurface, BASIN_RADIUS, LANDMARKS } from './CinderSurface.js'
+import { CinderSurface, BASIN_RADIUS } from './CinderSurface.js'
+import { FrostSurface } from './FrostSurface.js'
 import { GATEWAYS } from './FrontierLayout.js'
 
 const ASCENT_SECONDS = 4
+const SURFACE_NAMES = { cinder: 'Cinder Basin', frost: 'Frostglass Reach' }
 
 export function launchGateway(x, z)
 {
@@ -25,6 +27,12 @@ export class SpaceTravel
         this.panel = game.domElement.querySelector('.orbital-panel')
         this.label = this.panel.querySelector('span')
         this.button = this.panel.querySelector('button')
+        this.onward = this.panel.querySelector('.orbital-onward')
+        this.onward.addEventListener('keydown', event => {
+            if(event.key === 'Enter') event.stopPropagation()
+        })
+        this.onward.onclick = () => this.departSurface(true)
+        this.surfaces = new Map()
         this.button.addEventListener('keydown', event => {
             if(event.key === 'Enter') event.preventDefault()
         })
@@ -32,6 +40,9 @@ export class SpaceTravel
         game.inputs.addActions([{ name: 'orbitalAction', categories: ['wandering', 'orbital'],
             keys: ['Keyboard.KeyE', 'Keyboard.Enter', 'Gamepad.cross'] }])
         game.inputs.events.on('orbitalAction', action => { if(action.active) this.act() })
+        game.inputs.addActions([{ name: 'onwardLaunch', categories: ['orbital'],
+            keys: ['Keyboard.KeyF'] }])
+        game.inputs.events.on('onwardLaunch', action => { if(action.active) this.departSurface(true) })
         game.ticker.events.on('tick', () => this.groundPrompt(), 15)
         for(const name of ['left', 'right', 'forward', 'backward', 'boost', 'brake'])
             game.inputs.actions.get(name).categories.push('orbital')
@@ -84,6 +95,7 @@ export class SpaceTravel
         if(this.label.textContent !== status) this.label.textContent = status
         if(this.button.textContent !== action) this.button.textContent = action
         this.button.hidden = !action
+        this.onward.hidden = !(this.mode === 'surface' && this.surfaceId === 'cinder' && this.atPad())
         this.panel.hidden = false
     }
 
@@ -102,19 +114,25 @@ export class SpaceTravel
             this.message('Transfer resumed · Shields restored', 'Abort · E')
         }
         else if(this.mode === 'surface')
+            this.departSurface(false)
+        else if(this.mode === 'planetAscent' || this.mode === 'orbit' || this.mode === 'ascent')
         {
-            if(this.atPad()) {
-                this.homeward = true
-                this.mode = 'planetAscent'
-                this.lift = 0
-                this.surface.state.speed = 0
-                this.message('Leaving Cinder Basin', 'Abort · E')
-            }
+            if(this.from === 'home') this.beginDescent()
+            else this.landOnSurface(this.from, this.mode === 'orbit')
         }
-        else if(this.mode === 'planetAscent' || (this.mode === 'orbit' && this.homeward))
-            this.landOnCinder(this.mode === 'orbit')
-        else if(this.mode === 'ascent' || this.mode === 'orbit')
-            this.beginDescent()
+    }
+
+    departSurface(onward)
+    {
+        if(this.mode !== 'surface' || !this.atPad() || (onward && this.surfaceId !== 'cinder')) return
+        this.from = this.surfaceId
+        this.to = onward ? 'frost' : this.from === 'frost' ? 'cinder' : 'home'
+        this.homeward = !onward
+        this.route = this.to === 'home' ? ORBITAL_ROUTES[this.gate.road.id] : FROST_ROUTE
+        this.mode = 'planetAscent'
+        this.lift = 0
+        this.surface.state.speed = 0
+        this.message('Leaving ' + this.surface.name, 'Abort · E')
     }
 
     launch(gate)
@@ -123,6 +141,8 @@ export class SpaceTravel
         this.approachGate = null
         this.gate = gate
         this.route = ORBITAL_ROUTES[gate.road.id]
+        this.from = 'home'
+        this.to = 'cinder'
         this.homeward = false
         this.mode = 'ascent'
         this.lift = 0
@@ -149,6 +169,7 @@ export class SpaceTravel
         const fromOrbit = this.mode === 'orbit'
         if(fromOrbit) this.blendView()
         this.landingHeading = fromOrbit ? this.gate.heading + Math.PI : this.game.physicalVehicle.yRotation
+        this.route = ORBITAL_ROUTES[this.gate.road.id]
         this.mode = 'descent'
         this.message('Returning to ' + this.gate.name, '')
     }
@@ -266,25 +287,29 @@ export class SpaceTravel
         }
         this.mapPlace.textContent = this.route.name
         this.mapDistance.hidden = false
-        this.mapDistance.textContent = ((1 - progress) * TRANSFER_LENGTH / 1000).toFixed(2) + ' km to ' + (this.homeward ? this.gate.name : 'Cinder')
+        this.mapDistance.textContent = ((1 - progress) * TRANSFER_LENGTH / 1000).toFixed(2) + ' km to ' + (SURFACE_NAMES[this.to] ?? this.gate.name)
     }
 
     arrive()
     {
-        if(this.homeward) this.beginDescent()
-        else this.landOnCinder(true)
+        if(this.to === 'home') this.beginDescent()
+        else this.landOnSurface(this.to, true)
     }
 
-    landOnCinder(fromOrbit)
+    landOnSurface(id, fromOrbit)
     {
-        this.surface ??= new CinderSurface()
+        if(!this.surfaces.has(id))
+            this.surfaces.set(id, id === 'frost' ? new FrostSurface() : new CinderSurface())
+        this.surface = this.surfaces.get(id)
+        this.surfaceId = id
+        this.noticeUntil = 0
         if(fromOrbit) {
             this.blendView()
             this.surface.reset()
             this.lift = 1
         }
         this.mode = 'planetLanding'
-        this.message('Descending to Cinder Basin', '')
+        this.message('Descending to ' + this.surface.name, '')
     }
 
     atPad()
@@ -301,8 +326,10 @@ export class SpaceTravel
         {
             status = this.surface.tick(input, dt)
             if(status) { this.surfaceNotice = status; this.noticeUntil = this.previousTime + 2200 }
-            this.message(this.atPad() ? 'Cinder Basin · Return pad' : this.previousTime < this.noticeUntil
-                ? this.surfaceNotice : 'Cinder Basin · Follow the lamps to the survey domes', this.atPad() ? 'Launch home · E' : '')
+            const pad = this.atPad()
+            const returnLabel = this.surfaceId === 'frost' ? 'Return to Cinder · E' : 'Launch home · E'
+            this.message(this.surface.name + ' · ' + (pad ? 'Return pad' : this.previousTime < this.noticeUntil
+                ? this.surfaceNotice : this.surface.hint), pad ? returnLabel : '')
         }
         else if(this.mode === 'planetLanding')
         {
@@ -327,7 +354,7 @@ export class SpaceTravel
         ctx.arc(mid, mid, mid - 1, 0, Math.PI * 2)
         ctx.stroke()
         ctx.font = '15px sans-serif'
-        for(const place of LANDMARKS)
+        for(const place of this.surface.landmarks)
         {
             const x = mid + place.x * scale, y = mid + place.z * scale
             ctx.fillStyle = place.color
@@ -341,7 +368,7 @@ export class SpaceTravel
         ctx.beginPath()
         ctx.moveTo(0, -9); ctx.lineTo(5, 6); ctx.lineTo(-5, 6); ctx.closePath(); ctx.fill()
         ctx.restore()
-        this.mapPlace.textContent = 'Cinder Basin'
+        this.mapPlace.textContent = this.surface.name
         this.mapDistance.hidden = false
         this.mapDistance.textContent = Math.round(Math.hypot(s.x, s.z)) + ' m to return pad'
     }
@@ -369,8 +396,10 @@ export class SpaceTravel
         this.flight ??= new OrbitalFlight()
         this.flight.route = this.route
         this.flight.homeward = this.homeward
+        this.flight.from = this.from
+        this.flight.to = this.to
         this.flight.start()
-        this.message((this.homeward ? this.gate.name : 'Cinder Basin') + ' · Steer clear of debris', 'Abort · E')
+        this.message((SURFACE_NAMES[this.to] ?? this.gate.name) + ' · Steer clear of debris', 'Abort · E')
     }
 
     renderCorridor()
