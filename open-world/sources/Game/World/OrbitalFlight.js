@@ -4,6 +4,7 @@ import { ARCHETYPES } from './PlanetNetwork.js'
 import { createHovercraft } from './Hovercraft.js'
 
 import { TRANSFER_LENGTH, laneOffset } from './OrbitalRoutes.js'
+import { TravelEffects } from './TravelEffects.js'
 const CRUISE = 86
 const MAX_SPEED = 500 / 3.6
 
@@ -54,6 +55,7 @@ export class OrbitalFlight
         this.craft = createHovercraft()
         this.craft.rotation.set(0, 0, 0)
         this.scene.add(this.craft)
+        this.effects = new TravelEffects(this.scene, '#acebff', true)
         this.scene.add(new THREE.HemisphereLight('#e5deff', '#555585', 1.8))
         const sun = new THREE.DirectionalLight('#ffdfbd', 2.8)
         sun.position.set(-80, 60, 35)
@@ -136,6 +138,7 @@ export class OrbitalFlight
         this.craft.rotation.z = -lateralSpeed / 100
         this.craft.rotation.y = -lateralSpeed / 130
         this.craft.userData.brakeMaterial.color.set(input.brake ? '#ff3745' : '#9b1525')
+        this.effects.update(this.craft, this.state.speed, dt)
         this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, x * .87, 5, dt)
         this.camera.lookAt(this.target.set(x * .95, .7, -11))
         this.camera.aspect = aspect
@@ -145,6 +148,8 @@ export class OrbitalFlight
         const departure = this.planets[this.from]
         for(const world of Object.values(this.planets))
             world.visible = world === destination || world === departure
+        this.rings.rotation.z += dt * .09
+        this.rings.material.opacity = .4 + .11 * Math.sin(this.effects.age)
         destination.position.set(92 * (1 - fraction), 32, -540)
         destination.scale.setScalar(26 + 156 * fraction ** 2 + 304 * fraction ** 24)
         departure.scale.setScalar(95)

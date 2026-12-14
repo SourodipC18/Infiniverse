@@ -921,3 +921,53 @@ move(9000, 9000)
 assert.equal(sites.loadedSites.size, 0)
 assert.equal(scenery.gateways.loaded.size, 0)
 console.log('PASS: cruise and boost preload, visible terrain and collision seams, and bounded chunks across all connecting corridors')
+
+const { PhysicsVehicle } = await moduleFrom('sources/Game/Physics/PhysicsVehicle.js', {
+ "import { Game } from '../Game.js'": ''
+})
+const testBody = {
+ linvel: () => ({ x: -3, y: 8, z: 5 }), angvel: () => ({ x: 4, y: 5, z: -6 }),
+ setLinvel(v) { this.velocity = v }, setAngvel(v) { this.spin = v }
+}
+const incoming = new THREE.Vector3(30, 0, -10)
+PhysicsVehicle.prototype.steadyTreeImpact.call({ chassis: { physical: { body: testBody } } }, incoming)
+assert.ok(Math.abs(testBody.velocity.x - 28.8) < .001)
+assert.ok(Math.abs(testBody.velocity.z + 9.6) < .001)
+assert.ok(testBody.velocity.y < .5 && Math.abs(testBody.spin.y) < 1)
+const { ActorImpacts } = await import('../sources/Game/World/ActorImpacts.js')
+const contacts = new ActorImpacts(new THREE.Scene())
+const member = { model: new THREE.Group() }
+contacts.track(member, 'visitor')
+let hits = 0
+function contact(x, y = .68) {
+ contacts.begin(new THREE.Vector3(x, y, 0), .05)
+ contacts.update(member, .05, () => 0, () => hits++)
+}
+contact(-6, 6)
+contact(1, 6)
+assert.equal(hits, 0)
+contacts.reset()
+contact(-3)
+contact(3)
+assert.equal(hits, 1)
+assert.ok(member.hit && contacts.particles.length)
+for(let i = 0; i < 100; i++) contact(3)
+assert.equal(hits, 1)
+assert.equal(member.hit, null)
+assert.equal(contacts.particles.length, 0)
+assert.ok(member.dead && member.model.position.x > 0)
+const restored = { model: new THREE.Group() }
+contacts.track(restored, 'visitor')
+assert.ok(restored.dead)
+assert.deepEqual(restored.model.position, member.model.position)
+contacts.reset()
+const slow = { model: new THREE.Group() }
+contacts.track(slow, 'grower')
+contacts.begin(new THREE.Vector3(-1.5, .6, 0), .05)
+contacts.begin(new THREE.Vector3(-1.2, .6, 0), .05)
+assert.ok(contacts.update(slow, .05, () => 0, () => hits++))
+contacts.reset()
+for(let i = 0; i < 100; i++) contacts.update(slow, .05, () => 0, () => hits++)
+assert.ok(!slow.dead && !slow.hit)
+assert.equal(slow.model.position.length(), 0)
+console.log('PASS: tree velocity retention, swept contacts, airborne clearance, recovery and particle expiry')

@@ -5,6 +5,9 @@ import { ResidentModels, createResident } from './FrontierResidents.js'
 import { WILDLIFE_HABITATS } from './FrontierWildlife.js'
 import { updateReaction, vehicleApproach } from './FrontierAvoidance.js'
 
+import { ActorImpacts } from './ActorImpacts.js'
+import { nearestRoad, destinationAt, gatewaySurfaceDistance, stuntPathDistance } from './FrontierLayout.js'
+
 const DESKTOP = { spawn: 52, retire: 66, budget: 24, offscreenInterval: 0.125 }
 const TOUCH = { spawn: 44, retire: 60, budget: 20, offscreenInterval: 0.18 }
 
@@ -22,6 +25,70 @@ export class FrontierPopulation
         this.residentModels = new ResidentModels(residentMaterial)
         this.districts = new Map()
         this.impacts = []
+        this.encounters = new Map()
+        this.contacts = new ActorImpacts(game.scene)
+        this.onHit = strength => {
+            const vehicle = game.physicalVehicle
+            vehicle.registerImpact(0)
+            const body = vehicle.chassis.physical.body
+            const speed = body.linvel()
+            const retention = 1 - strength * .025
+            body.setLinvel({ x: speed.x * retention, y: speed.y, z: speed.z * retention }, true)
+            game.audio.groups.get('hitDefault').playRandomNext(18, game.player.position)
+        }
+    }
+
+    // A stable cell owns each travelling group, independent of streamed district boundaries.
+    streamEncounters(position, terrain)
+    {
+        const cell = 23
+        const cx = Math.floor(position.x / cell), cz = Math.floor(position.z / cell)
+        if(cx === this.cellX && cz === this.cellZ) return
+        this.cellX = cx
+        this.cellZ = cz
+        for(const [key, group] of this.encounters) {
+            if(Math.abs(group.i - cx) <= 3 && Math.abs(group.j - cz) <= 3) continue
+            this.despawn(group)
+            this.encounters.delete(key)
+        }
+        const site = { terrain, group: this.game.scene }
+        for(let i = cx - 3; i <= cx + 3; i++) {
+            for(let j = cz - 3; j <= cz + 3; j++) {
+                const key = i + ',' + j
+                if(this.encounters.has(key)) continue
+                const seed = Math.abs(Math.imul(i, 73856093) ^ Math.imul(j, 19349663))
+                let x = cell * (i + .23 + (seed % 11) * .05)
+                let z = cell * (j + .28 + (seed % 7) * .07)
+                const road = nearestRoad(x, z)
+                const tx = road?.tx ?? 1, tz = road?.tz ?? 0
+                if(road && road.distance < 13) {
+                    const side = (x - road.x) * -tz + (z - road.z) * tx > 0 ? 1 : -1
+                    const offset = (road.road.highway ? 6.6 : 3.8) * side
+                    x = road.x - tz * offset
+                    z = road.z + tx * offset
+                }
+                if(destinationAt(x, z, -4) || gatewaySurfaceDistance(x, z) < 6 || stuntPathDistance(x, z) < 5) continue
+                const homes = [[x, z], [x + tx * 2.4, z + tz * 2.4]]
+                const y = terrain.triangleHeightAt(x, z)
+                const dry = ([px, pz]) => {
+                    const h = terrain.triangleHeightAt(px, pz)
+                    return h > this.game.water.surfaceElevation + .12 && Math.abs(h - y) < .75
+                }
+                if(!homes.every(dry) || !dry([x + tx * 6, z + tz * 6])) continue
+                const group = { site, homes, i, j, members: [], radius: 1.15 }
+                if((i + j) % 2 === 0) {
+                    group.routines = homes.map(([px, pz], index) => ({
+                        role: ['walker', 'hiker', 'visitor', 'ranger'][(seed + index) % 4],
+                        variant: (seed + index) % 4, pace: 1.05 + .1 * index,
+                        stops: [[px, pz, 1, 'look'], [px + tx * 3.5, pz + tz * 3.5, 1.5, 'greet']]
+                    }))
+                } else {
+                    group.kind = seed % 3 ? 'cat' : 'owl'
+                    if(!this.assets[group.kind]) continue
+                }
+                this.encounters.set(key, group)
+            }
+        }
     }
 
     attach(site)
@@ -74,8 +141,11 @@ export class FrontierPopulation
             const duration = 11 + index * 1.15
             return { model, homeX: x, homeZ: z, radius: group.radius, lift, phase, duration, forage: forage?.[index] }
         })
-        for(const { model } of group.members)
-            site.group.add(model)
+        for(const [index, member] of group.members.entries()) {
+            const area = site.definition?.id ?? group.i + ',' + group.j
+            this.contacts.track(member, [area, kind ?? 'resident', ...homes[index], index].join(':'))
+            site.group.add(member.model)
+        }
     }
 
     despawn(group)
@@ -103,12 +173,18 @@ export class FrontierPopulation
     releaseReactions()
     {
         this.impacts.length = 0
-        for(const { groups } of this.districts.values())
+        this.contacts.reset()
+        for(const groups of this.groupSets())
         {
             for(const group of groups)
             {
                 for(const member of group.members)
                 {
+                    if(member.hit && !member.hit.fatal) {
+                        member.model.position.copy(member.hit.frames[0])
+                        member.model.quaternion.copy(member.hit.start)
+                        member.hit = null
+                    }
                     if(member.reaction)
                         member.reaction.time = 0
                 }
@@ -132,6 +208,12 @@ export class FrontierPopulation
         }
     }
 
+    *groupSets()
+    {
+        for(const district of this.districts.values()) yield district.groups
+        yield this.encounters.values()
+    }
+
     update(position, delta, velocity, activeSite)
     {
         const touch = this.game.quality?.level === 1
@@ -145,7 +227,13 @@ export class FrontierPopulation
         const leadZ = (velocity?.z ?? 0) * leadTime
         const leadLengthSquared = leadX * leadX + leadZ * leadZ
         const candidates = []
-        for(const { groups } of this.districts.values())
+        const terrain = this.game.world.floor?.streamedTerrain
+        if(terrain) this.streamEncounters(position, terrain)
+        const last = this.contacts.previous
+        const driving = last && speed > 2.5 && !this.game.player?.respawnPending &&
+            Math.hypot(position.x - last.x - velocity.x * delta, position.z - last.z - velocity.z * delta) < 1 + speed * delta * .6
+        this.contacts.begin(position, delta, 9.81, driving)
+        for(const groups of this.groupSets())
         {
             for(const group of groups)
             {
@@ -212,11 +300,14 @@ export class FrontierPopulation
             const ageStep = group.pending
             group.pending = 0
             group.age += ageStep
+            const ground = (x, z) => group.site.terrain.triangleHeightAt(x, z)
+            for(const member of group.members)
+                member.struck = this.contacts.update(member, ageStep, ground, this.onHit)
             if(group.routines)
             {
                 for(const member of group.members)
                 {
-                    if(!updateReaction(member, group.site, approach, this.impacts, ageStep))
+                    if(!member.struck && !updateReaction(member, group.site, approach, this.impacts, ageStep))
                     {
                         const { x, z } = member.model.position
                         if(activeSite === group.site && group.site.safety?.spectatorArea(group.site, x, z))
@@ -241,7 +332,7 @@ export class FrontierPopulation
         const { lift, scale, pace: defaultPace, hop } = WILDLIFE[kind]
         for(const animal of members)
         {
-            if(updateReaction(animal, site, approach, this.impacts, delta))
+            if(animal.struck || updateReaction(animal, site, approach, this.impacts, delta))
                 continue
             const { model, homeX, homeZ, phase } = animal
             const pace = group.pace ?? defaultPace

@@ -4,7 +4,7 @@ import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'
 
 const IMPACT = {
     bench: { speed: 4.5, force: 25 },
-    tree: { speed: 4.5, force: 27 },
+    tree: { speed: 1.8, force: 12 },
     barrier: { speed: 7.5, force: 28, crackSpeed: 2.8, crackForce: 14 }
 }
 export const BARRIER_HALF_WIDTH = 2.15
@@ -57,7 +57,7 @@ export class BreakableScenery
                 const hitsHard = speed >= threshold.speed && force >= threshold.force
                 const cracks = kind === 'barrier' && !item.cracked && speed >= threshold.crackSpeed && force >= threshold.crackForce
                 if(hitsHard)
-                    this.pending.set(item, new THREE.Vector3(velocity.x, 0, velocity.z))
+                    this.pending.set(item, new THREE.Vector3(velocity.x, kind === 'tree' ? velocity.y : 0, velocity.z))
                 else if(cracks && !this.pending.has(item))
                     this.pending.set(item, null)
             }
@@ -73,7 +73,7 @@ export class BreakableScenery
         const physical = this.game.physics.getPhysical({
             type: 'dynamic', position, rotation: item.quaternion, ccd: true,
             friction: 0.75, restitution: 0.18, linearDamping: 0.36, angularDamping: 0.50,
-            colliders: [{ shape, parameters, category: item.kind === 'barrier' ? 'stuntDebris' : 'object' }]
+            colliders: [{ shape, parameters, category: item.kind === 'bench' ? 'object' : 'stuntDebris' }]
         })
         physical.body.userData = { sceneryKind: item.kind }
         physical.body.setLinvel(speed, true)
@@ -92,11 +92,12 @@ export class BreakableScenery
         item.broken = true
         item.intact.body.setEnabled(false)
         item.setVisible(false)
-        const direction = velocity.clone().normalize()
+        const direction = velocity.clone().setY(0).normalize()
         const strength = Math.min(velocity.length(), 32)
         const scale = item.scale
         if(item.kind === 'tree')
         {
+            this.game.physicalVehicle.steadyTreeImpact(velocity)
             const { model, height } = item.makeTree()
             const halfLength = height * scale * 0.5
             const fallen = new THREE.Group()
@@ -161,10 +162,10 @@ export class BreakableScenery
 
     resolveBarrierImpacts()
     {
-        // Release a shattered panel before the next physics substep can push on it again.
+        // Release broken scenery before the next physics substep can push on it again.
         for(const [item, velocity] of this.pending)
         {
-            if(item.kind === 'barrier')
+            if(item.kind === 'barrier' || item.kind === 'tree')
                 this.resolveImpact(item, velocity)
         }
     }

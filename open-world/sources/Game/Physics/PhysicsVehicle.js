@@ -107,8 +107,11 @@ export class PhysicsVehicle
             waterGravityMultiplier: 0,
             onCollision: (force, position, otherBody) =>
             {
-                if(force >= 18 && otherBody?.userData?.sceneryKind === 'tree')
-                    this.steadyTreeImpact()
+                if(otherBody?.userData?.sceneryKind === 'tree') {
+                    if(force >= 18) this.registerImpact(0)
+                    this.game.audio.groups.get('hitDefault').playRandomNext(Math.min(force, 25), position)
+                    return
+                }
 
                 if(force >= 18 && (this.game.inputs.filters.has('wandering') || this.game.inputs.filters.has('racing')))
                     this.registerImpact(force >= 85 ? 2 : force >= 35 ? 1 : 0)
@@ -120,16 +123,15 @@ export class PhysicsVehicle
         this.chassis.driveForceScale = this.chassis.mass / ORIGINAL_CHASSIS_MASS
     }
 
-    steadyTreeImpact()
+    steadyTreeImpact(incoming)
     {
         const body = this.chassis.physical.body
-        // Absorb part of the pitch and roll impulse. Leave yaw, speed and rebound to Rapier.
-        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(body.rotation())
-        const spin = new THREE.Vector3().copy(body.angvel())
-        const yaw = spin.dot(up)
-        const tiltRetention = 0.34
-        spin.multiplyScalar(tiltRetention).addScaledVector(up, yaw * (1 - tiltRetention))
-        body.setAngvel(spin, true)
+        // Preserve the driver's line across a yielding trunk, including during jumps.
+        const velocity = body.linvel()
+        const vertical = THREE.MathUtils.clamp(velocity.y, incoming.y - .45, incoming.y + .45)
+        body.setLinvel({ x: incoming.x * .96, y: vertical, z: incoming.z * .96 }, true)
+        const spin = body.angvel()
+        body.setAngvel({ x: spin.x * .06, y: spin.y * .12, z: spin.z * .06 }, true)
     }
 
     steadyBarrierImpact(incoming, panelRotation)

@@ -6,6 +6,8 @@ import { SurveySurface, surveyProfile } from './FrostSurface.js'
 import { planetChildren, planetNode, planetRoute } from './PlanetNetwork.js'
 import { GATEWAYS } from './FrontierLayout.js'
 
+import { PlanetLife } from './PlanetLife.js'
+
 const ASCENT_SECONDS = 4
 
 export function launchGateway(x, z)
@@ -24,11 +26,15 @@ export class SpaceTravel
     {
         this.game = game
         this.mode = 'home'
+        this.departureSound = game.audio.register({ path: 'sounds/swoosh/Swoosh 05.mp3', volume: .28, antiSpam: 0 })
+        this.arrivalSound = game.audio.register({ path: 'sounds/reveal/reveal-1.mp3', volume: .2, antiSpam: 0 })
+        this.impactSound = game.audio.register({ path: 'sounds/hits/defaults/Impact Soft 03.mp3', volume: .32, antiSpam: 0 })
         this.panel = game.domElement.querySelector('.orbital-panel')
         this.label = this.panel.querySelector('span')
         this.button = this.panel.querySelector('button')
         this.onward = [...this.panel.querySelectorAll('.orbital-onward')]
         this.surveys = new Map()
+        this.alienDeaths = new Map()
         this.cached = null
         this.onward.forEach((button, branch) => {
             button.addEventListener('keydown', event => {
@@ -150,6 +156,7 @@ export class SpaceTravel
         this.mode = 'planetAscent'
         this.lift = 0
         this.surface.state.speed = 0
+        this.departureSound.play()
         this.message('Leaving ' + this.surface.name, 'Abort · E')
     }
 
@@ -183,6 +190,7 @@ export class SpaceTravel
         world.explosiveCrates.clearMeteor()
         inputs.filters.delete('wandering')
         inputs.filters.add('orbital')
+        this.departureSound.play()
         this.message('Leaving ' + gate.name, 'Abort · E')
     }
 
@@ -273,8 +281,10 @@ export class SpaceTravel
         const input = this.controls()
         this.prepareDestination()
         const hit = this.flight.tick(input, dt)
-        if(hit)
+        if(hit) {
+            this.impactSound.play()
             this.message((hit.meteor ? 'Meteor strike' : 'Asteroid impact') + ' · Shields ' + this.flight.state.shields + '/3', 'Abort · E')
+        }
         if(this.flight.state.shields === 0)
         {
             this.mode = 'disabled'
@@ -331,8 +341,15 @@ export class SpaceTravel
         if(batch.done) {
             pending.surface = pending.node.id === 'cinder' ? new CinderSurface({}, batch.value)
                 : new SurveySurface(pending.node, pending.scanned, batch.value)
+            this.populate(pending.surface, pending.node)
             pending.work = null
         }
+    }
+
+    populate(surface, node)
+    {
+        const frontier = this.game.world?.floor?.streamedTerrain?.frontier
+        surface.life = new PlanetLife(surface, node, frontier, this.game.quality.level === 1, this.alienDeaths)
     }
 
     discardDestination()
@@ -371,6 +388,7 @@ export class SpaceTravel
             const lowDetail = this.game.quality.level === 1
             this.surface = cached ?? prepared?.surface ?? (id === 'cinder' ? new CinderSurface({ lowDetail })
                 : new SurveySurface(this.node, this.surveys.get(id), undefined, lowDetail))
+            if(!this.surface.life) this.populate(this.surface, this.node)
             this.surfaceId = id
         }
         this.noticeUntil = 0
@@ -394,7 +412,14 @@ export class SpaceTravel
         let status
         if(this.mode === 'surface')
         {
+            // A held flight boost should not fling the craft off the landing pad.
+            if(!input.boost) this.releaseBoost = false
+            if(this.releaseBoost) input.boost = false
+            const oldHit = this.surface.hitTime
+            const scanned = this.surface.scanned?.size
             status = this.surface.tick(input, dt)
+            if(this.surface.hitTime > oldHit) this.impactSound.play()
+            if(this.surface.scanned?.size > scanned) this.arrivalSound.play()
             if(status) { this.surfaceNotice = status; this.noticeUntil = this.previousTime + 2200 }
             const pad = this.atPad()
             const returnLabel = this.node.parentId === 'home' ? 'Launch home · E' : 'Return to ' + this.worldName(this.node.parentId) + ' · E'
@@ -404,7 +429,11 @@ export class SpaceTravel
         else if(this.mode === 'planetLanding')
         {
             this.lift = Math.max(0, this.lift - dt / ASCENT_SECONDS)
-            if(!this.lift) this.mode = 'surface'
+            if(!this.lift) {
+                this.mode = 'surface'
+                this.releaseBoost = input.boost
+                this.arrivalSound.play()
+            }
         }
         else this.lift = Math.min(1, this.lift + dt / ASCENT_SECONDS)
         this.surface.render(this.game.rendering.renderer, this.game.viewport.ratio, dt, this.lift, input.brake)
@@ -453,11 +482,17 @@ export class SpaceTravel
             this.game.canvasElement.after(this.blend)
         }
         const src = this.game.canvasElement
-        this.blend.width = Math.min(960, src.width)
+        this.blend.width = Math.min(1440, src.width)
         this.blend.height = Math.round(src.height * this.blend.width / src.width)
         this.blend.getContext('2d').drawImage(src, 0, 0, this.blend.width, this.blend.height)
         this.fade?.cancel()
-        this.fade = this.blend.animate([{opacity: 1}, {opacity: 0}], { duration: 650, easing: 'ease-out' })
+        const climbing = this.mode === 'planetAscent' || this.mode === 'ascent'
+        const scale = climbing ? .89 : 1.18
+        this.fade = this.blend.animate([
+            { opacity: 1, transform: 'scale(1)' },
+            { opacity: .8, offset: .32 },
+            { opacity: 0, transform: 'scale(' + scale + ')' }
+        ], { duration: 1050, easing: 'ease-in-out' })
     }
 
     enterOrbit()
@@ -470,6 +505,7 @@ export class SpaceTravel
         this.flight.from = this.from === 'home' ? 'home' : planetNode(this.from).type
         this.flight.to = this.to === 'home' ? 'home' : planetNode(this.to).type
         this.flight.start()
+        this.departureSound.play()
         this.message(this.worldName(this.to) + ' · Steer clear of debris', 'Abort · E')
     }
 

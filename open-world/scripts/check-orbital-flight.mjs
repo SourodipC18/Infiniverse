@@ -210,3 +210,38 @@ for(const level of [0, 1]) {
     ice.dispose()
 }
 console.log('Both quality tiers passed 64 cached return legs, eviction, abort, and rebuild checks')
+
+// A cached planet and a regenerated copy share death records, never scene resources.
+const journey = Object.assign(Object.create(SpaceTravel.prototype), {
+    game: { quality: { level: 1 } }, surveys: new Map(), alienDeaths: new Map(),
+    message() {}, blendView() {}
+})
+function land(id) {
+    journey.to = id
+    for(let i = 0; i < 60; i++) journey.prepareDestination()
+    journey.landOnSurface(id, true)
+    return journey.surface
+}
+const firstWorld = land('cinder')
+const citizen = firstWorld.life.aliens[0]
+const point = citizen.model.position.clone()
+const hits = firstWorld.life.contacts
+hits.begin(point.clone().add({ x: -3, y: .6, z: 0 }), .05)
+hits.begin(point.clone().add({ x: 3, y: .6, z: 0 }), .05)
+hits.update(citizen, .05, firstWorld.heightAt, () => {}, firstWorld.gravity)
+assert.ok(citizen.hit.fatal)
+for(let i = 0; i < 120; i++) firstWorld.life.update(.05, true)
+assert.ok(citizen.dead)
+const resting = citizen.model.position.clone()
+firstWorld.reset()
+assert.ok(citizen.dead)
+land('cinder/0')
+land('cinder/0/1')
+assert.equal(firstWorld.scene.children.length, 0)
+const rebuilt = land('cinder')
+assert.ok(rebuilt.life.aliens[0].dead)
+assert.deepEqual(rebuilt.life.aliens[0].model.position, resting)
+assert.equal(rebuilt.life.aliens.filter(actor => actor.dead).length, 1)
+rebuilt.dispose()
+journey.cached.surface.dispose()
+console.log('Alien resting pose survives pad reset and full scene eviction')

@@ -1,6 +1,9 @@
 import * as THREE from 'three/webgpu'
 import { createHovercraft } from './Hovercraft.js'
 
+import { trailDistance } from './PlanetLife.js'
+import { TravelEffects } from './TravelEffects.js'
+
 export const CINDER_GRAVITY = 3.7
 export const BASIN_RADIUS = 275
 export const LANDMARKS = [
@@ -67,11 +70,14 @@ export function* prepareGround(profile, lowDetail = false)
     const pos = geo.attributes.position, colors = new Float32Array(pos.count * 3)
     const rust = new THREE.Color(profile.ground ?? '#aa6459'), ochre = new THREE.Color(profile.ridges ?? '#e0b48d')
     const tint = new THREE.Color()
+    const path = new THREE.Color('#dfb784').lerp(ochre, .26)
     for(let i = 0; i < pos.count; i++) {
         const x = pos.getX(i), z = pos.getZ(i), h = heightAt(x, z)
         pos.setY(i, h)
         const strata = Math.sin(h * .83 + z * .014 + .9 * Math.sin(x * .1))
         tint.copy(rust).lerp(ochre, .18 + .6 * THREE.MathUtils.smoothstep(strata, -.9, .8))
+        const distance = trailDistance(x, z)
+        tint.lerp(path, .85 * (1 - THREE.MathUtils.smoothstep(distance, 2.1, 4.7)))
         tint.toArray(colors, i * 3)
         if((i + 1) % 1024 === 0) yield
     }
@@ -99,6 +105,14 @@ export class CinderSurface
         const sun = new THREE.DirectionalLight(profile.light ?? '#ffdaac', 2.3)
         sun.position.set(-80, 55, 16)
         this.scene.add(sun)
+        this.sun = sun
+        this.ridgeColor = profile.ridges ?? '#e0b48d'
+        this.effects = new TravelEffects(this.scene, '#67eeff')
+        this.shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 28),
+            new THREE.MeshBasicMaterial({ color: '#23182a', transparent: true, depthWrite: false, opacity: .38 }))
+        this.shadow.rotation.x = -Math.PI / 2
+        this.scene.add(this.shadow)
+        this.clock = 0
         this.craft = createHovercraft()
         this.scene.add(this.craft)
         this.eye = new THREE.Vector3()
@@ -189,6 +203,7 @@ export class CinderSurface
 
     reset()
     {
+        this.life?.reset()
         this.state = newSurfaceState()
         this.hitTime = 0
         this.burst = null
@@ -207,6 +222,14 @@ export class CinderSurface
             driveCinder(s, input, dt / steps, this.heightAt, this.gravity, this.traction)
             for(const solid of this.solids) {
                 if(s.y > solid.top + 1 || Math.hypot(s.x - solid.x, s.z - solid.z) > solid.radius + 1.4) continue
+                if(solid.yielding) {
+                    if(!solid.fallen) {
+                        this.life.fellTree(solid)
+                        s.speed *= .96
+                        this.hitTime = 3
+                    }
+                    continue
+                }
                 s.x = prevX; s.z = prevZ; s.speed *= -.3
                 this.hitTime = 3
             }
@@ -239,20 +262,38 @@ export class CinderSurface
             if(object.material) resources.add(object.material)
         })
         for(const resource of resources) resource.dispose()
+        this.sun.dispose()
         this.scene.clear()
     }
 
     render(renderer, aspect, dt, altitude = 0, braking = false)
     {
         const s = this.state
-        const rise = 55 * altitude ** 2
+        this.clock += dt
+        const lift = THREE.MathUtils.smoothstep(altitude, 0, 1)
+        const rise = 70 * lift
+        this.life?.update(dt, altitude === 0)
+        this.sun.intensity = 2 + .25 * Math.sin(this.clock * .22)
+        const floor = this.heightAt(s.x, s.z)
+        this.shadow.position.set(s.x, floor + .09 + (Math.hypot(s.x, s.z) < 11 ? .13 : 0), s.z)
+        this.shadow.scale.set(1.63, 2.5, 1)
+        this.shadow.rotation.z = s.heading
+        this.shadow.material.opacity = .39 / (1 + Math.max(0, s.y - floor - .7 + rise) * .32)
         this.craft.position.set(s.x, s.y + rise, s.z)
         this.craft.rotation.y = s.heading
         this.craft.userData.brakeMaterial.color.set(braking ? '#ff3745' : '#9b1525')
         for(const lamp of this.craft.userData.blinkers) lamp.visible = this.hitTime > 0 && Math.floor(this.hitTime * 8) % 2 === 0
-        this.eye.set(s.x + 13 * Math.sin(s.heading), s.y + 5.2 + rise, s.z + 13 * Math.cos(s.heading))
-        this.camera.position.lerp(this.eye, altitude ? 1 : 1 - Math.exp(-6 * dt))
-        this.camera.lookAt(this.focus.set(s.x, s.y + 1.2 + rise * .94, s.z))
+        this.effects.update(this.craft, s.speed + rise, dt)
+        const speed = Math.abs(s.speed) / 139
+        const distance = 19 + speed * 7 + lift * 8
+        const angle = s.heading + .68 * (1 - lift)
+        this.eye.set(s.x + distance * Math.sin(angle), s.y + 15 + speed * 5 + rise + lift * 5,
+            s.z + distance * Math.cos(angle))
+        this.eye.y = Math.max(this.eye.y, this.heightAt(this.eye.x, this.eye.z) + 4)
+        this.camera.position.lerp(this.eye, altitude ? 1 : 1 - Math.exp(-10 * dt))
+        this.camera.fov = 37 + 8 * speed + 15 * lift
+        this.camera.lookAt(this.focus.set(s.x - Math.sin(s.heading) * speed * 5,
+            s.y + .7 + rise * .92, s.z - Math.cos(s.heading) * speed * 5))
         this.camera.aspect = aspect
         this.camera.updateProjectionMatrix()
         if(this.burst) {

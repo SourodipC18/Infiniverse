@@ -84,6 +84,14 @@ Each branch has a stable address and seed. Return along the same route to find t
 
 To exercise the cache, launch from South Gateway, land at Cinder Basin, fly to Frostglass Reach, then return to Cinder and visit Frostglass again. From `open-world`, run `node scripts/check-orbital-flight.mjs` to check cache reuse across 64 return legs per quality setting, eviction on a new branch, survey restoration and aborted transfers.
 
+### Phase 6 — Flight, settlements and encounters
+
+Roaming pairs of walkers, hikers, cats and owls appear along roads and out in the countryside. They share the district population budget and move away from approaching vehicles. Contact direction and speed determine knockback, sliding and the severity of a hit. Glancing hits can cause a stumble. Fatal impacts leave the character down for the browser session, including after travel or respawn. Blood droplets from harder hits settle on the terrain and fade. A breaking trunk carries the craft through at 96% of its incoming horizontal speed. Fallen trunks settle against the ground without continuing to push the vehicle.
+
+Launch from any gateway to visit the new settlements. Cinder Basin and the six planet types use the island's pitched-roof houses, storefronts and striped awnings. Follow the crossroads or either ring road to find outposts, lamp posts, groves and roaming aliens. Alien impacts produce green droplets. The return pad and survey beacons use the same controls described above.
+
+The flight camera blends into an elevated driving view on descent. A moving sun, illuminated thrusters, pulsing lanterns, orbital streaks and exhaust particles respond to the scene and speed. The game's sound setting controls the new launch, landing, survey and impact cues.
+
 ### How to run these development prompts
 
 Copy the shared instructions and **one numbered prompt** into the development session for the active Infiniverse checkout. Run the prompts in order. Each one starts from the last accepted milestone and ends with a result you can playtest.
