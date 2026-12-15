@@ -966,11 +966,29 @@ contacts.track(slow, 'grower')
 contacts.begin(new THREE.Vector3(-1.5, .6, 0), .05)
 contacts.begin(new THREE.Vector3(-1.2, .6, 0), .05)
 assert.ok(contacts.update(slow, .05, () => 0, () => hits++))
+// Even a slow hit must survive a reset or chunk eviction during the fall.
+const reloaded = { model: new THREE.Group() }
+contacts.track(reloaded, 'grower')
+assert.ok(reloaded.dead)
 contacts.reset()
 for(let i = 0; i < 100; i++) contacts.update(slow, .05, () => 0, () => hits++)
-assert.ok(!slow.dead && !slow.hit)
-assert.equal(slow.model.position.length(), 0)
-console.log('PASS: tree velocity retention, swept contacts, airborne clearance, recovery and particle expiry')
+assert.ok(slow.dead && !slow.hit)
+assert.deepEqual(slow.model.position, reloaded.model.position)
+assert.ok(slow.model.position.x > 0)
+assert.ok(slow.model.quaternion.angleTo(reloaded.model.quaternion) < 1e-6)
+assert.ok(Math.abs(new THREE.Vector3(0, 1, 0).applyQuaternion(slow.model.quaternion).y) < 1e-6)
+assert.equal(hits, 2)
+for(const [z, expected] of [[1.31, true], [1.41, false]]) {
+    const visitor = { model: new THREE.Group() }
+    contacts.track(visitor, 'edge-' + z)
+    contacts.reset()
+    contacts.begin(new THREE.Vector3(-.2, .6, z), .05)
+    contacts.begin(new THREE.Vector3(.2, .6, z), .05)
+    for(let i = 0; i < 100; i++) contacts.update(visitor, .05, () => 0, () => hits++)
+    assert.equal(Boolean(visitor.dead), expected)
+}
+assert.equal(hits, 3)
+console.log('PASS: swept contacts, missed and airborne passes, persistent slow and glancing hits, particle expiry')
 
 const { SPECIES, WILDLIFE_TYPES } = await import('../sources/Game/World/WildlifeModels.js')
 const { FrontierPopulation } = await import('../sources/Game/World/FrontierPopulation.js')
@@ -1009,7 +1027,7 @@ function impactTravel(kind) {
     field.begin(new THREE.Vector3(-1, .6, 0), .05)
     field.begin(new THREE.Vector3(.5, .6, 0), .05)
     field.update(actor, .05, () => 0, () => {})
-    assert.ok(actor.hit.fatal)
+    assert.ok(actor.hit)
     return actor.hit.frames.at(-1).x
 }
 assert.ok(impactTravel('rabbit') > impactTravel('cow'))

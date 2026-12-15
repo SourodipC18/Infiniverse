@@ -212,8 +212,7 @@ export class PlanetLife
             this.trunkMesh.instanceMatrix.needsUpdate = this.crownMesh.instanceMatrix.needsUpdate = true
         }
         for(const actor of this.aliens) {
-            if(actor.dead || actor.hit?.fatal) continue
-            actor.hit = null
+            if(actor.dead || actor.hit) continue
             actor.model.rotation.set(0, 0, 0)
         }
     }
@@ -229,7 +228,8 @@ export class PlanetLife
         this.contacts.begin(state, dt, gravity, driving)
         for(const actor of this.aliens) {
             const { x, z, model, phase } = actor
-            model.visible = Math.hypot(state.x - x, state.z - z) < 88
+            const location = actor.dead || actor.hit ? model.position : actor
+            model.visible = Math.hypot(state.x - location.x, state.z - location.z) < 88
             if(!model.visible && !actor.hit) continue
             if(this.contacts.update(actor, dt, floor, this.onHit, gravity)) continue
             const t = this.age * .54 + phase

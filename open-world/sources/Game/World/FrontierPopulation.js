@@ -227,11 +227,6 @@ export class FrontierPopulation
             {
                 for(const member of group.members)
                 {
-                    if(member.hit && !member.hit.fatal) {
-                        member.model.position.copy(member.hit.frames[0])
-                        member.model.quaternion.copy(member.hit.start)
-                        member.hit = null
-                    }
                     if(member.reaction)
                         member.reaction.time = 0
                 }

@@ -4,7 +4,7 @@ const STEP = 1 / 60
 
 // Simulate to rest at contact so a chunk can stream out mid-fall without
 // losing the final position. Only the resting pose survives eviction.
-function trajectory(member, direction, speed, heightAt, gravity, fatal)
+function trajectory(member, direction, speed, heightAt, gravity)
 {
     const origin = member.model.position
     const radius = member.species ? member.species.width * .46 : member.radius ? .16 : .23
@@ -20,7 +20,7 @@ function trajectory(member, direction, speed, heightAt, gravity, fatal)
         const floor = heightAt(point.x, point.z) + radius
         if(point.y <= floor) {
             point.y = floor
-            const slide = Math.max(0, 1 - STEP * (fatal ? 4.2 : 7))
+            const slide = Math.max(0, 1 - STEP * 4.2)
             // Slide downhill along the local tangent, then settle under friction.
             const slopeX = (heightAt(point.x + .25, point.z) - floor + radius) * 4
             const slopeZ = (heightAt(point.x, point.z + .25) - floor + radius) * 4
@@ -122,13 +122,16 @@ export class ActorImpacts
         const offset = (dz * forward.x - dx * forward.z) / width
         const speed = path.speed * (1 - .65 * offset ** 2)
         const direction = new THREE.Vector3(forward.x - forward.z * offset, 0, forward.z + forward.x * offset).normalize()
-        const fatal = speed >= (member.radius ? 11 : 16)
-        const frames = trajectory(member, direction, speed, ground, gravity, fatal)
+        // Avoidance is reversible, a confirmed vehicle contact is not. Keep
+        // the final pose even if the group unloads during the fall.
+        member.reaction = null
+        member.reactionPose?.(0, false)
+        const frames = trajectory(member, direction, speed, ground, gravity)
         const start = model.quaternion.clone()
         const axis = new THREE.Vector3(direction.z, 0, -direction.x)
-        const rotation = new THREE.Quaternion().setFromAxisAngle(axis, fatal ? Math.PI / 2 : Math.min(1.3, speed * .1)).multiply(start)
-        member.hit = { frames, age: 0, start, rotation, fatal }
-        if(fatal) this.deaths.set(member.id, { position: frames.at(-1), rotation })
+        const rotation = new THREE.Quaternion().setFromAxisAngle(axis, Math.PI / 2).multiply(start)
+        member.hit = { frames, age: 0, start, rotation }
+        this.deaths.set(member.id, { position: frames.at(-1), rotation })
         onHit(Math.min(1, speed / 28), species?.mass ?? (member.radius ? 6 : 75))
         if(speed < 8) return
         for(let i = 0; i < Math.min(14, speed * .58) && this.particles.length < 96; i++) {
@@ -150,7 +153,7 @@ export class ActorImpacts
         if(!member.hit) this.strike(member, ground, onHit, gravity)
         const hit = member.hit
         if(!hit) return false
-        const { frames, rotation, start, fatal } = hit
+        const { frames, rotation, start } = hit
         const { model } = member
         hit.age += dt
         const frame = Math.min(frames.length - 1, hit.age / STEP)
@@ -159,15 +162,8 @@ export class ActorImpacts
         const fall = THREE.MathUtils.smoothstep(hit.age, 0, .35)
         model.quaternion.slerpQuaternions(start, rotation, fall)
         if(frame < frames.length - 1 || fall < 1) return true
-        if(fatal) {
-            member.dead = true
-            member.hit = null
-            return true
-        }
-        const recovery = THREE.MathUtils.smoothstep(hit.age - frame * STEP, .25, 1.6)
-        model.quaternion.slerpQuaternions(rotation, start, recovery)
-        model.position.lerp(frames[0], recovery)
-        if(recovery === 1) member.hit = null
+        member.dead = true
+        member.hit = null
         return true
     }
 
