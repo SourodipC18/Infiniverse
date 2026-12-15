@@ -92,6 +92,12 @@ Launch from any gateway to visit the new settlements. Cinder Basin and the six p
 
 The flight camera blends into an elevated driving view on descent. A moving sun, illuminated thrusters, pulsing lanterns, orbital streaks and exhaust particles respond to the scene and speed. The game's sound setting controls the new launch, landing, survey and impact cues.
 
+### Wildlife and driving performance
+
+The island's roaming pairs include deer, foxes, rabbits, goats, sheep, cows, horses, pigs, boars, dogs, raccoons, skunks, ducks, chickens and tortoises. Look along the verges on all four highways. From South Gateway, head back toward the island to see boars near 1.94 km and cows around 1.90 km. Groups use stable locations so they return to the same stretch of road. Cats and owls still live in their original habitats.
+
+Species have distinct strides, escape speeds, body sizes and masses. Impact direction, the angle of the terrain and momentum affect the slide after a collision. A bounded height cache speeds up terrain sampling. The renderer adjusts internal resolution as frame times change, while the interface stays at the browser's resolution.
+
 ### How to run these development prompts
 
 Copy the shared instructions and **one numbered prompt** into the development session for the active Infiniverse checkout. Run the prompts in order. Each one starts from the last accepted milestone and ends with a result you can playtest.

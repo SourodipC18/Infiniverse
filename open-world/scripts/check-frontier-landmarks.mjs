@@ -971,3 +971,46 @@ for(let i = 0; i < 100; i++) contacts.update(slow, .05, () => 0, () => hits++)
 assert.ok(!slow.dead && !slow.hit)
 assert.equal(slow.model.position.length(), 0)
 console.log('PASS: tree velocity retention, swept contacts, airborne clearance, recovery and particle expiry')
+
+const { SPECIES, WILDLIFE_TYPES } = await import('../sources/Game/World/WildlifeModels.js')
+const { FrontierPopulation } = await import('../sources/Game/World/FrontierPopulation.js')
+assert.equal(WILDLIFE_TYPES.length, 15)
+const roaming = new FrontierPopulation({}, mat, game)
+const encountered = new Set()
+game.world.floor = { streamedTerrain: terrain }
+for(const highway of HIGHWAYS) {
+    for(let d = 150; d < 1980; d += 54) {
+        const { x, z } = pointAlongRoad(highway, d)
+        position.set(x, terrain.triangleHeightAt(x, z) + .68, z)
+        camera.copy(position)
+        roaming.update(position, 1 / 60)
+        const groups = [...roaming.encounters.values()]
+        assert.ok(groups.length <= 49)
+        assert.ok(groups.reduce((count, g) => count + g.members.length, 0) <= 24)
+        for(const group of groups) {
+            if(!group.kind || !group.members.length) continue
+            encountered.add(group.kind)
+            const [a, b] = group.members
+            assert.equal(a.model.name, group.kind)
+            assert.equal(a.model.children[0].geometry, b.model.children[0].geometry)
+            assert.ok(a.model.position.toArray().every(Number.isFinite))
+        }
+    }
+}
+assert.deepEqual(encountered, new Set(WILDLIFE_TYPES))
+for(const x of [-384, 0, 384, -384]) {
+    assert.equal(terrain.gridSample(x, 6), terrain.heightAt(x, 6))
+}
+function impactTravel(kind) {
+    const scene = new THREE.Scene()
+    const field = new ActorImpacts(scene)
+    const actor = { model: new THREE.Group(), species: SPECIES[kind], radius: 1 }
+    field.track(actor, kind)
+    field.begin(new THREE.Vector3(-1, .6, 0), .05)
+    field.begin(new THREE.Vector3(.5, .6, 0), .05)
+    field.update(actor, .05, () => 0, () => {})
+    assert.ok(actor.hit.fatal)
+    return actor.hit.frames.at(-1).x
+}
+assert.ok(impactTravel('rabbit') > impactTravel('cow'))
+console.log('PASS: all 15 roaming species, shared geometry, bounded population, mass response and terrain cache wrapping')

@@ -7,9 +7,10 @@ const STEP = 1 / 60
 function trajectory(member, direction, speed, heightAt, gravity, fatal)
 {
     const origin = member.model.position
-    const radius = member.radius ? .16 : .23
-    const velocity = direction.clone().multiplyScalar(Math.min(10, speed * .42))
-    velocity.y = Math.min(4.4, speed * .16)
+    const radius = member.species ? member.species.width * .46 : member.radius ? .16 : .23
+    const transfer = 1 / (1 + (member.species?.mass ?? 75) / 550)
+    const velocity = direction.clone().multiplyScalar(Math.min(12, speed * .46) * transfer)
+    velocity.y = Math.min(4.6, speed * .17) * transfer
     const point = origin.clone()
     const frames = [point.clone()]
     let bounced = false
@@ -20,12 +21,19 @@ function trajectory(member, direction, speed, heightAt, gravity, fatal)
         if(point.y <= floor) {
             point.y = floor
             const slide = Math.max(0, 1 - STEP * (fatal ? 4.2 : 7))
-            velocity.x *= slide
-            velocity.z *= slide
+            // Slide downhill along the local tangent, then settle under friction.
+            const slopeX = (heightAt(point.x + .25, point.z) - floor + radius) * 4
+            const slopeZ = (heightAt(point.x, point.z + .25) - floor + radius) * 4
+            const tangent = (velocity.x * slopeX + velocity.z * slopeZ - velocity.y) / (1 + slopeX ** 2 + slopeZ ** 2)
+            velocity.x = (velocity.x - tangent * slopeX) * slide
+            velocity.z = (velocity.z - tangent * slopeZ) * slide
             if(!bounced && velocity.y < -2) {
                 bounced = true
                 velocity.y *= -.19
-            } else velocity.y = 0
+            } else {
+                velocity.y = 0
+                if(Math.hypot(velocity.x, velocity.z) < .32) velocity.set(0, 0, 0)
+            }
         }
         frames.push(point.clone())
         if(velocity.lengthSq() < .008) break
@@ -104,8 +112,12 @@ export class ActorImpacts
         const t = THREE.MathUtils.clamp(((p.x - path.x) * path.dx + (p.z - path.z) * path.dz) / path.length ** 2, 0, 1)
         const height = path.y + t * path.dy - p.y
         const dx = p.x - path.x - t * path.dx, dz = p.z - path.z - t * path.dz
-        const width = member.radius ? 1.22 : 1.35
-        if(height >= (member.radius ? 1.32 : 2) || height < -.42 || Math.hypot(dx, dz) > width) return
+        const species = member.species
+        const cross = (path.dx * Math.cos(model.rotation.y) - path.dz * Math.sin(model.rotation.y)) / path.length
+        const width = species ? .94 + .5 * Math.hypot(species.width * Math.sqrt(Math.max(0, 1 - cross ** 2)), species.length * cross)
+            : member.radius ? 1.22 : 1.35
+        const clearance = species ? species.legs + species.depth + .52 : member.radius ? 1.32 : 2
+        if(height >= clearance || height < -.42 || Math.hypot(dx, dz) > width) return
         const forward = new THREE.Vector3(path.dx / path.length, 0, path.dz / path.length)
         const offset = (dz * forward.x - dx * forward.z) / width
         const speed = path.speed * (1 - .65 * offset ** 2)
@@ -117,11 +129,11 @@ export class ActorImpacts
         const rotation = new THREE.Quaternion().setFromAxisAngle(axis, fatal ? Math.PI / 2 : Math.min(1.3, speed * .1)).multiply(start)
         member.hit = { frames, age: 0, start, rotation, fatal }
         if(fatal) this.deaths.set(member.id, { position: frames.at(-1), rotation })
-        onHit(Math.min(1, speed / 28))
+        onHit(Math.min(1, speed / 28), species?.mass ?? (member.radius ? 6 : 75))
         if(speed < 8) return
         for(let i = 0; i < Math.min(14, speed * .58) && this.particles.length < 96; i++) {
             const point = p.clone()
-            point.y += member.radius ? .42 : .8
+            point.y += species ? species.legs + species.depth * .5 : member.radius ? .42 : .8
             const angle = 2.4 * i
             const velocity = direction.clone().multiplyScalar(.7 + Math.min(speed, 36) * .056)
             velocity.x += Math.cos(angle) * .8

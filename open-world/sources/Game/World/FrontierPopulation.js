@@ -5,6 +5,7 @@ import { ResidentModels, createResident } from './FrontierResidents.js'
 import { WILDLIFE_HABITATS } from './FrontierWildlife.js'
 import { updateReaction, vehicleApproach } from './FrontierAvoidance.js'
 
+import { SPECIES, WILDLIFE_TYPES, WildlifeModels } from './WildlifeModels.js'
 import { ActorImpacts } from './ActorImpacts.js'
 import { nearestRoad, destinationAt, gatewaySurfaceDistance, stuntPathDistance } from './FrontierLayout.js'
 
@@ -12,6 +13,7 @@ const DESKTOP = { spawn: 52, retire: 66, budget: 24, offscreenInterval: 0.125 }
 const TOUCH = { spawn: 44, retire: 60, budget: 20, offscreenInterval: 0.18 }
 
 const WILDLIFE = {
+    ...SPECIES,
     cat: { scale: 0.65, lift: 0, pace: 0.72, hop: 0.035 },
     owl: { scale: 0.75, lift: 0.12, pace: 1.04, hop: 0.26 }
 }
@@ -22,17 +24,18 @@ export class FrontierPopulation
     {
         this.assets = assets
         this.game = game
+        this.wildlifeModels = new WildlifeModels(residentMaterial)
         this.residentModels = new ResidentModels(residentMaterial)
         this.districts = new Map()
         this.impacts = []
         this.encounters = new Map()
         this.contacts = new ActorImpacts(game.scene)
-        this.onHit = strength => {
+        this.onHit = (strength, mass = 75) => {
             const vehicle = game.physicalVehicle
             vehicle.registerImpact(0)
             const body = vehicle.chassis.physical.body
             const speed = body.linvel()
-            const retention = 1 - strength * .025
+            const retention = 1 - strength * Math.min(.09, mass / 3000)
             body.setLinvel({ x: speed.x * retention, y: speed.y, z: speed.z * retention }, true)
             game.audio.groups.get('hitDefault').playRandomNext(18, game.player.position)
         }
@@ -74,7 +77,7 @@ export class FrontierPopulation
                     const h = terrain.triangleHeightAt(px, pz)
                     return h > this.game.water.surfaceElevation + .12 && Math.abs(h - y) < .75
                 }
-                if(!homes.every(dry) || !dry([x + tx * 6, z + tz * 6])) continue
+                if(y <= this.game.water.surfaceElevation + .12 || !dry(homes[1]) || !dry([x + tx * 6, z + tz * 6])) continue
                 const group = { site, homes, i, j, members: [], radius: 1.15 }
                 if((i + j) % 2 === 0) {
                     group.routines = homes.map(([px, pz], index) => ({
@@ -83,8 +86,11 @@ export class FrontierPopulation
                         stops: [[px, pz, 1, 'look'], [px + tx * 3.5, pz + tz * 3.5, 1.5, 'greet']]
                     }))
                 } else {
-                    group.kind = seed % 3 ? 'cat' : 'owl'
-                    if(!this.assets[group.kind]) continue
+                    // Mix the two axes separately so opposite roads have different herds.
+                    const hash = Math.imul(seed ^ (i >>> 1) ^ (j << 13), 0x45d9f3b) >>> 0
+                    group.kind = WILDLIFE_TYPES[hash % WILDLIFE_TYPES.length]
+                    group.pace = SPECIES[group.kind].pace
+                    group.radius = Math.min(1.6, .75 + group.pace * .52)
                 }
                 this.encounters.set(key, group)
             }
@@ -133,13 +139,25 @@ export class FrontierPopulation
             : homes.map(([x, z], index) =>
         {
             const { scale, lift } = WILDLIFE[kind]
-            const model = cloneSkeleton(this.assets[kind])
+            const species = SPECIES[kind]
+            const model = species ? this.wildlifeModels.create(kind) : cloneSkeleton(this.assets[kind])
             model.position.set(x, site.terrain.triangleHeightAt(x, z) + lift, z)
             model.scale.setScalar(scale)
             const phase = index * 2.4 + x * 0.04
             model.rotation.y = phase
             const duration = 11 + index * 1.15
-            return { model, homeX: x, homeZ: z, radius: group.radius, lift, phase, duration, forage: forage?.[index] }
+            const animal = { model, species, homeX: x, homeZ: z, radius: group.radius, lift, phase, duration, forage: forage?.[index] }
+            if(species) {
+                const [, a, b] = model.children
+                animal.reactionPose = stride => {
+                    const amplitude = Math.min(.145, species.legs * .31)
+                    a.position.z = stride * amplitude
+                    b.position.z = -a.position.z
+                    a.position.y = species.legs + Math.max(0, stride) * amplitude * .53
+                    b.position.y = species.legs + Math.max(0, -stride) * amplitude * .53
+                }
+            }
+            return animal
         })
         for(const [index, member] of group.members.entries()) {
             const area = site.definition?.id ?? group.i + ',' + group.j
@@ -195,7 +213,7 @@ export class FrontierPopulation
     setShadows(group, detail, touch)
     {
         const mode = detail ? (touch ? 'body' : 'all') : 'none'
-        if(!group.routines || group.shadows === mode)
+        if((!group.routines && !SPECIES[group.kind]) || group.shadows === mode)
             return
         group.shadows = mode
         for(const { model } of group.members)
@@ -336,7 +354,7 @@ export class FrontierPopulation
                 continue
             const { model, homeX, homeZ, phase } = animal
             const pace = group.pace ?? defaultPace
-            const heading = group.age * 0.5 + phase
+            const heading = group.age * (animal.species ? pace / (radius * 1.25) : .5) + phase
             let targetX = homeX + Math.cos(heading) * radius
             let targetZ = homeZ + Math.sin(heading) * radius
             if(animal.forage)
@@ -357,7 +375,9 @@ export class FrontierPopulation
                 const turn = Math.atan2(dx, dz) - model.rotation.y
                 model.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-delta * 9))
             }
-            const gait = distance > 0.02 ? Math.abs(Math.sin(group.age * 5 + phase)) * hop : 0
+            const stride = distance > .02 ? Math.sin(group.age * (4 + pace * 2) + phase) : 0
+            animal.reactionPose?.(stride)
+            const gait = Math.abs(stride) * hop
             const posture = distance <= 0.02 && animal.forage ? 0.85 + 0.018 * Math.sin(group.age * 2 + phase) : 1
             model.scale.y = THREE.MathUtils.damp(model.scale.y, scale * posture, 9, delta)
             model.position.y = site.terrain.triangleHeightAt(model.position.x, model.position.z) + lift + gait

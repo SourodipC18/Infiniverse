@@ -9,7 +9,7 @@ export class Grass
     {
         this.game = Game.getInstance()
 
-        this.subdivisions = 280
+        this.subdivisions = this.game.quality.level === 1 ? 164 : 240
         const halfExtent = this.game.view.optimalArea.radius
         this.size = halfExtent * 2
         this.count = this.subdivisions * this.subdivisions
@@ -29,12 +29,15 @@ export class Grass
         }, 10)
 
         // Resize
-        this.game.viewport.events.on('throttleChange', () =>
+        const rebuild = () =>
         {
             const halfExtent = this.game.view.optimalArea.radius
             this.size = halfExtent * 2
             this.surface = this.size * this.size
             this.surfaceOverflow = Math.max(0, this.surface - this.surfaceIdeal) / this.surfaceIdeal
+            this.subdivisions = this.game.quality.level === 1 ? 164 : 240
+            this.count = this.subdivisions ** 2
+            this.fragmentSize = this.size / this.subdivisions
             
             this.sizeUniform.value = this.size
             this.bladeWidth.value = 0.1 * (1 + this.surfaceOverflow * 0.4)
@@ -43,7 +46,9 @@ export class Grass
             this.geometry.dispose()
             this.setGeometry()
             this.mesh.geometry = this.geometry
-        }, 2)
+        }
+        this.game.viewport.events.on('throttleChange', rebuild, 2)
+        this.game.quality.events.on('change', rebuild)
     }
 
     setGeometry()

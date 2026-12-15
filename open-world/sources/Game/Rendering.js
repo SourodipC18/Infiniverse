@@ -10,6 +10,10 @@ export class Rendering
     constructor()
     {
         this.game = Game.getInstance()
+        this.renderScale = 1
+        this.frameStart = 0
+        this.frameCount = 0
+        this.fastWindows = 0
 
         if(this.game.debug.active)
         {
@@ -43,8 +47,7 @@ export class Rendering
             forceWebGL: new URLSearchParams(location.search).has("webgl"),
             antialias: this.game.viewport.pixelRatio < 2
         })
-        this.renderer.setSize(this.game.viewport.width, this.game.viewport.height)
-        this.renderer.setPixelRatio(this.game.viewport.pixelRatio)
+        this.resize()
         this.renderer.sortObjects = false
 
         this.renderer.domElement.classList.add('experience')
@@ -66,6 +69,7 @@ export class Rendering
 
         // Make the renderer control the ticker
         this.renderer.setAnimationLoop(elapsedTime => {
+            this.adjustResolution(elapsedTime)
             if(this.game.spaceTravel?.active)
                 this.game.spaceTravel.frame(elapsedTime)
             else
@@ -84,7 +88,7 @@ export class Rendering
         const scenePassColor = scenePass.getTextureNode('output')
 
         this.bloomPass = bloom(scenePassColor)
-        this.bloomPass._nMips = this.game.quality.level === 0 ? 5 : 2
+        this.bloomPass._nMips = this.game.quality.level === 0 ? 3 : 2
         this.bloomPass.threshold.value = 1
         this.bloomPass.strength.value = 0.25
         this.bloomPass.smoothWidth.value = 1
@@ -94,6 +98,8 @@ export class Rendering
         // Quality
         const qualityChange = (level) =>
         {
+            this.renderScale = 1
+            this.resize()
             if(level === 0)
             {
                 this.postProcessing.outputNode = this.cheapDOFPass.add(this.bloomPass)
@@ -167,10 +173,43 @@ export class Rendering
         }
     }
 
+    adjustResolution(time)
+    {
+        // Use wall time here. The physics clock caps long frames.
+        if(!this.frameStart || document.hidden || time - this.frameStart > 4000) {
+            this.frameStart = time
+            this.frameCount = 0
+            return
+        }
+        this.frameCount++
+        const elapsed = time - this.frameStart
+        if(elapsed < 1800) return
+        const frameTime = elapsed / this.frameCount
+        this.frameCount = 0
+        this.frameStart = time
+        this.fastWindows = frameTime < 17.8 ? this.fastWindows + 1 : 0
+        let scale = this.renderScale
+        if(frameTime > 23) scale = Math.max(.7, scale - .1)
+        else if(this.fastWindows >= 3) {
+            scale = Math.min(1, scale + .05)
+            this.fastWindows = 0
+        }
+        scale = Math.round(scale * 100) / 100
+        if(this.renderScale !== scale) {
+            this.renderScale = scale
+            this.resize()
+        }
+    }
+
     resize()
     {
-        this.renderer.setSize(this.game.viewport.width, this.game.viewport.height)
-        this.renderer.setPixelRatio(this.game.viewport.pixelRatio)
+        const { width, height, pixelRatio } = this.game.viewport
+        const low = this.game.quality.level === 1
+        const limit = Math.sqrt((low ? 1100000 : 2100000) / Math.max(1, width * height))
+        const ratio = Math.min(pixelRatio, low ? 1 : 1.5, limit) * this.renderScale
+        this.renderer.setDrawingBufferSize(width, height, ratio)
+        this.renderer.domElement.style.width = width + 'px'
+        this.renderer.domElement.style.height = height + 'px'
     }
 
     async render()

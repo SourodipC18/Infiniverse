@@ -41,6 +41,11 @@ export class StreamedTerrain
         this.hubCells = hubCells
         this.halfHub = game.terrain.size / 2
         this.chunks = new Map()
+        // Mesh vertices, texture samples and actor feet use the same immutable grid.
+        // Tags prevent stale hits when a far-away coordinate wraps into this slot.
+        this.gridX = new Float64Array(256 * 256).fill(NaN)
+        this.gridZ = new Float64Array(256 * 256)
+        this.gridHeight = new Float64Array(256 * 256)
         this.loadedBounds = ''
 
         this.frontier = new Frontier(game)
@@ -168,17 +173,28 @@ export class StreamedTerrain
         return THREE.MathUtils.lerp(this.hubEdgeHeight(x, z), graded, smooth(outsideDistance / width))
     }
 
+    gridSample(x, z)
+    {
+        const index = ((x / CELL_SIZE & 255) << 8) | (z / CELL_SIZE & 255)
+        if(this.gridX[index] !== x || this.gridZ[index] !== z) {
+            this.gridX[index] = x
+            this.gridZ[index] = z
+            this.gridHeight[index] = this.heightAt(x, z)
+        }
+        return this.gridHeight[index]
+    }
+
     triangleHeightAt(x, z)
     {
         const originX = Math.floor(x / CELL_SIZE) * CELL_SIZE
         const originZ = Math.floor(z / CELL_SIZE) * CELL_SIZE
         const u = (x - originX) / CELL_SIZE
         const v = (z - originZ) / CELL_SIZE
-        const b = this.heightAt(originX + CELL_SIZE, originZ)
-        const c = this.heightAt(originX, originZ + CELL_SIZE)
+        const b = this.gridSample(originX + CELL_SIZE, originZ)
+        const c = this.gridSample(originX, originZ + CELL_SIZE)
         if(u + v <= 1)
-            return this.heightAt(originX, originZ) * (1 - u - v) + b * u + c * v
-        return this.heightAt(originX + CELL_SIZE, originZ + CELL_SIZE) * (u + v - 1) + b * (1 - v) + c * (1 - u)
+            return this.gridSample(originX, originZ) * (1 - u - v) + b * u + c * v
+        return this.gridSample(originX + CELL_SIZE, originZ + CELL_SIZE) * (u + v - 1) + b * (1 - v) + c * (1 - u)
     }
 
     updateSurface(minX, maxX, minZ, maxZ)
@@ -204,7 +220,7 @@ export class StreamedTerrain
                     {
                         const worldX = column * CELL_SIZE
                         const worldZ = row * CELL_SIZE
-                        const height = this.heightAt(worldX, worldZ)
+                        const height = this.gridSample(worldX, worldZ)
                         const offset = (wrap(row) * SURFACE_GRID_SIZE + wrap(column)) * 4
                         const site = destinationAt(worldX, worldZ, 3)
                         const districtPath = site ? districtPathDistance(site, worldX, worldZ) : Infinity
@@ -361,7 +377,7 @@ export class StreamedTerrain
                 const localZ = row * CELL_SIZE - CHUNK_SIZE / 2
                 const worldX = originX + localX
                 const worldZ = originZ + localZ
-                const height = this.heightAt(worldX, worldZ)
+                const height = this.gridSample(worldX, worldZ)
                 const index = row * (CELLS + 1) + column
                 vertices.setXYZ(index, localX, height, localZ)
             }

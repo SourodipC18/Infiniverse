@@ -128,7 +128,8 @@ export function updateReaction(member, site, approach, impacts, delta)
     const moving = distance > 0.025
     if(moving)
     {
-        const step = Math.min(1, (radius ? 2.9 : 2.15) * delta / distance)
+        const pace = member.species ? member.species.pace * 3.1 : radius ? 2.9 : 2.15
+        const step = Math.min(1, pace * delta / distance)
         position.x += dx * step
         position.z += dz * step
         const turn = Math.atan2(dx, dz) - model.rotation.y
@@ -141,7 +142,7 @@ export function updateReaction(member, site, approach, impacts, delta)
     }
 
     const stride = moving ? Math.sin(reaction.age * 14) : 0
-    position.y = site.terrain.triangleHeightAt(position.x, position.z) + lift + (radius ? Math.abs(stride) * 0.12 : 0)
+    position.y = site.terrain.triangleHeightAt(position.x, position.z) + lift + (radius ? Math.abs(stride) * (member.species?.hop ?? .12) : 0)
     member.reactionPose?.(stride, reaction.time > 0)
     return true
 }
