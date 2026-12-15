@@ -1,3 +1,4 @@
+import { SOLAR } from './SolarSystem.js'
 import { DESTINATIONS, destinationAt, gatewayAt, nearestRoad } from './FrontierLayout.js'
 import { drawGatewayMarkers, drawPlayerMarker, drawRoadNetwork, drawSpeedPadMarkers } from './HighwayMap.js'
 
@@ -78,8 +79,9 @@ export class MiniMap
         if(!inputs.filters.has('wandering') && !inputs.filters.has('racing'))
             return
         const elapsed = ticker.elapsed - this.lastDraw
-        if(elapsed < 1 / 30)
-            return
+        const constrained = this.game.quality.level === 1 || this.game.rendering.renderScale <= .8
+        const fps = physicalVehicle.xzSpeed < .1 ? 6 : constrained ? 18 : 30
+        if(elapsed < 1 / fps) return
         this.lastDraw = ticker.elapsed
 
         const { x, z } = player.position
@@ -116,7 +118,9 @@ export class MiniMap
         const gateway = gatewayAt(x, z)
         const site = gateway ?? destinationAt(x, z)
         const road = nearby?.distance < 15 ? nearby.road : null
-        const place = inside ? 'Island hub' : site?.name ?? (road?.name || 'Open terrain')
+        const world = this.game.spaceTravel?.island.id ?? 'earth'
+        const hub = world === 'earth' ? 'Island hub' : SOLAR[world].region
+        const place = inside ? hub : site?.name ?? (road?.name || 'Open terrain')
         const distance = gateway ? '2.00 km · Launch pad' : !inside && road?.highway ? `${km(nearby.station)} along highway`
             : inside ? '' : `${km(Math.hypot(x, z))} from island`
         if(this.place.textContent !== place)

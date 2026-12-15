@@ -127,10 +127,10 @@ export class ResidentModels
     }
 }
 
-export function createResident(models, { role, variant, pace, stops }, terrain, index)
+export function createResident(models, { role, variant, pace, stops }, terrain, index, alien = null)
 {
-    const model = models.create(role, variant)
-    const figure = model.getObjectByName('figure')
+    const model = alien ?? models.create(role, variant)
+    const figure = alien ? model.children[0] : model.getObjectByName('figure')
     const leftArm = model.getObjectByName('leftArm')
     const rightArm = model.getObjectByName('rightArm')
     const leftLeg = model.getObjectByName('leftLeg')
@@ -171,6 +171,10 @@ export function createResident(models, { role, variant, pace, stops }, terrain, 
         const breath = Math.sin(age * 2 + phase) * 0.012
         const gesture = Math.sin((time - start) * 3 + phase) * 0.18
         figure.position.y = walking ? Math.abs(stride) * 0.035 : breath
+        if(alien) {
+            figure.rotation.z = walking ? stride * .09 : action === 'greet' ? gesture : 0
+            return
+        }
         leftLeg.rotation.x = stride * 0.53
         rightLeg.rotation.x = -stride * 0.53
         leftArm.rotation.x = walking ? -stride * 0.39 : action === 'work' ? -0.62 + gesture : breath
@@ -181,6 +185,7 @@ export function createResident(models, { role, variant, pace, stops }, terrain, 
     const reactionPose = (stride, startled) =>
     {
         figure.position.y = Math.abs(stride) * 0.04
+        if(alien) { figure.rotation.z = stride * .18; return }
         leftLeg.rotation.x = stride * 0.65
         rightLeg.rotation.x = -stride * 0.65
         leftArm.rotation.x = -stride * 0.48 - (startled ? 0.24 : 0)

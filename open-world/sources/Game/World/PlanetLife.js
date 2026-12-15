@@ -9,7 +9,7 @@ export function trailDistance(x, z)
         Math.abs(Math.hypot(x, z) - 74), Math.abs(Math.hypot(x, z) - 151))
 }
 
-function alienGeometry()
+export function alienGeometry()
 {
     const pieces = []
     function bulb(x, y, z, width, height, depth, tint) {

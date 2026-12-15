@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu'
-import { color, mix, normalWorld, texture, uv } from 'three/tsl'
+import { color, mix, normalWorld, texture, uniform, uv } from 'three/tsl'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { MeshDefaultMaterial } from '../Materials/MeshDefaultMaterial.js'
 import { DESTINATIONS, QUARRY_LAYOUT, ROADSIDE_PULLOUTS, STUNT_COURSES, WEST_QUARRY, HIGHWAY_HALF_WIDTH, destinationAt, frontageAccessDistance, gatewaySurfaceDistance, quarryCutDistance, quarryStoppingDistance, ridgeForestClearance, routeDistance, stuntPathDistance } from './FrontierLayout.js'
@@ -102,13 +102,14 @@ export class Frontier
             ['#ad4e2e', '#f6aa50', '#ffcaaa'],
             ['#754889', '#e993bc', '#f4d9ff']
         ]
+        this.foliageTints = palettes.map(([a, b]) => [uniform(color(a)), uniform(color(b))])
         this.vegetation = [world.oakTrees, world.birchTrees, world.cherryTrees].map((tree, i) =>
         {
             const [shade, sun, flower] = palettes[i]
             const foliageMaterial = makeMaterial(shade, {
                 side: THREE.DoubleSide,
                 alphaNode: leafAlpha,
-                colorNode: mix(color(shade), color(sun), normalWorld.dot(lighting.directionUniform).smoothstep(0, 1))
+                colorNode: mix(...this.foliageTints[i], normalWorld.dot(lighting.directionUniform).smoothstep(0, 1))
             })
             const crowns = tree.modelParts.leaves.map((branch, index) =>
                 crown.clone().rotateY(index * 1.4).applyMatrix4(branch.matrix))

@@ -6,6 +6,9 @@ import { SurveySurface, surveyProfile } from './FrostSurface.js'
 import { planetChildren, planetNode, planetRoute } from './PlanetNetwork.js'
 import { GATEWAYS } from './FrontierLayout.js'
 
+import { SOLAR } from './SolarSystem.js'
+import { SolarIsland } from './SolarIsland.js'
+import { SolarChart } from './SolarChart.js'
 import { PlanetLife } from './PlanetLife.js'
 
 const ASCENT_SECONDS = 4
@@ -26,6 +29,8 @@ export class SpaceTravel
     {
         this.game = game
         this.mode = 'home'
+        this.island = new SolarIsland(game)
+        this.chart = new SolarChart(this)
         this.departureSound = game.audio.register({ path: 'sounds/swoosh/Swoosh 05.mp3', volume: .28, antiSpam: 0 })
         this.arrivalSound = game.audio.register({ path: 'sounds/reveal/reveal-1.mp3', volume: .2, antiSpam: 0 })
         this.impactSound = game.audio.register({ path: 'sounds/hits/defaults/Impact Soft 03.mp3', volume: .32, antiSpam: 0 })
@@ -74,11 +79,35 @@ export class SpaceTravel
 
     get active() { return this.mode !== 'home' }
 
-    eligibleGate()
+    canLaunch()
     {
         const { inputs, player, world } = this.game
         if(!inputs.filters.has('wandering') || player.state !== 1 || player.respawnPending || world.floor.streamedTerrain.frontier.sites.activities.active)
-            return null
+            return false
+        return !this.active
+    }
+
+    departSolar(target, express = false, gateway = this.eligibleGate())
+    {
+        if(!this.canLaunch() || !Object.hasOwn(SOLAR, target) || target === this.island.id) return
+        const departure = this.island.id
+        const heading = this.game.physicalVehicle.yRotation
+        const gate = gateway ?? {
+            name: SOLAR[departure].name, road: { id: SOLAR[target].route },
+            heading, tx: Math.cos(heading), tz: -Math.sin(heading)
+        }
+        // Both endpoints are instances of the streamed island. "home" keeps
+        // the legacy survey generator out of these transfers.
+        this.solarTrip = { target, express }
+        this.launch(gate)
+        this.to = 'home'
+        this.route = ORBITAL_ROUTES[SOLAR[target].route]
+        this.message('Leaving ' + SOLAR[departure].name + ' for ' + SOLAR[target].name, 'Abort · E')
+    }
+
+    eligibleGate()
+    {
+        if(!this.canLaunch()) return null
         const { x, z } = this.game.physicalVehicle.position
         return launchGateway(x, z)
     }
@@ -86,6 +115,7 @@ export class SpaceTravel
     groundPrompt()
     {
         if(this.active) return
+        this.chart.trigger.hidden = !this.canLaunch()
         const gate = this.eligibleGate()
         this.panel.hidden = !gate
         if(!gate) {
@@ -97,8 +127,10 @@ export class SpaceTravel
         const crossed = this.approachGate === gate && this.previousAlong < 0 && along >= 0
         this.approachGate = gate
         this.previousAlong = along
-        if(crossed) this.launch(gate)
-        else this.message(gate.name + ' · ' + ORBITAL_ROUTES[gate.road.id].name, 'Launch · E')
+        const worlds = Object.keys(SOLAR)
+        const next = worlds[(worlds.indexOf(this.island.id) + 1) % worlds.length]
+        if(crossed) this.departSolar(next, false, gate)
+        else this.message(gate.name + ' · Drive through to ' + SOLAR[next].name, 'Cinder Basin · E')
     }
 
     message(status, action)
@@ -119,6 +151,7 @@ export class SpaceTravel
 
     act()
     {
+        if(this.chart?.dialog.open) return
         if(!this.active)
         {
             const gate = this.eligibleGate()
@@ -142,6 +175,7 @@ export class SpaceTravel
 
     worldName(id)
     {
+        if(this.solarTrip) return SOLAR[this.solarTrip.target].name
         return id === 'home' ? this.gate.name : planetNode(id).name
     }
 
@@ -194,7 +228,7 @@ export class SpaceTravel
         this.message('Leaving ' + gate.name, 'Abort · E')
     }
 
-    beginDescent()
+    beginDescent(arrived = false)
     {
         this.discardDestination()
         const fromOrbit = this.mode === 'orbit'
@@ -202,14 +236,38 @@ export class SpaceTravel
         this.landingHeading = fromOrbit ? this.gate.heading + Math.PI : this.game.physicalVehicle.yRotation
         this.route = ORBITAL_ROUTES[this.gate.road.id]
         this.mode = 'descent'
-        this.message('Returning to ' + this.gate.name, '')
+        if(this.solarTrip) {
+            if(arrived) {
+                // Always descend into the populated hub, even after a highway launch.
+                // Move both streaming windows together before drawing the landing.
+                const { view, physicalVehicle, player, respawns, world } = this.game
+                const spawn = respawns.getDefault()
+                this.landingHeading = spawn.rotation
+                this.startCamera.sub(this.origin)
+                this.origin.copy(spawn.position)
+                this.origin.y = world.floor.streamedTerrain.triangleHeightAt(this.origin.x, this.origin.z) + 1
+                this.startCamera.add(this.origin)
+                physicalVehicle.moveTo(this.origin, this.landingHeading)
+                player.position.copy(this.origin)
+                view.focusPoint.isTracking = true
+                view.focusPoint.trackedPosition.copy(this.origin)
+                view.focusPoint.position.copy(this.origin)
+                view.focusPoint.smoothedPosition.copy(this.origin)
+                view.optimalArea.position.copy(this.origin)
+                world.floor.streamedTerrain.update()
+                this.island.apply(this.solarTrip.target)
+                this.chart.refresh()
+            }
+            else this.landingHeading = this.game.physicalVehicle.yRotation
+            this.message((arrived ? 'Landing on ' : 'Returning to ') + SOLAR[this.island.id].name, '')
+        } else this.message('Returning to ' + this.gate.name, '')
     }
 
     finishLanding()
     {
         const { physicalVehicle, inputs } = this.game
         this.chassis.position.copy(this.origin)
-        this.chassis.quaternion.copy(this.originalRotation)
+        this.chassis.quaternion.setFromEuler(this.attitude.set(0, this.landingHeading, 0))
         physicalVehicle.moveTo(this.origin, this.landingHeading)
         physicalVehicle.activate()
         this.mapButton.disabled = false
@@ -218,6 +276,8 @@ export class SpaceTravel
         inputs.filters.delete('orbital')
         inputs.filters.add('wandering')
         this.mode = 'home'
+        if(this.solarTrip) this.arrivalSound.play()
+        this.solarTrip = null
         this.panel.hidden = true
         if(this.surface) this.cacheSurface()
         this.surface = null
@@ -228,12 +288,13 @@ export class SpaceTravel
         const dt = this.previousTime === null ? 0 : Math.min(0.1, (time - this.previousTime) / 1000)
         this.previousTime = time
         this.game.inputs.gamepad.update()
+        const duration = this.solarTrip?.express ? 1.65 : ASCENT_SECONDS
         if(this.mode === 'ascent' || this.mode === 'descent') {
-            this.drawTransferMap(this.homeward ? 1 : 0)
-            this.mapPlace.textContent = this.gate.name
+            this.drawTransferMap(this.mode === 'descent' ? 1 : 0)
+            this.mapPlace.textContent = this.solarTrip ? SOLAR[this.island.id].name : this.gate.name
             const t = THREE.MathUtils.smoothstep(this.lift, 0, 1)
             this.mapDistance.textContent = Math.round(62 * t * t) + ' m above launch'
-            const rate = 6 * this.lift * (1 - this.lift) / ASCENT_SECONDS
+            const rate = 6 * this.lift * (1 - this.lift) / duration
             this.speedometer.textContent = String(Math.round(3.6 * Math.hypot(40, 124 * t) * rate))
         }
         if(this.mode === 'surface' || this.mode === 'planetLanding' || this.mode === 'planetAscent')
@@ -243,12 +304,12 @@ export class SpaceTravel
         }
         if(this.mode === 'descent')
         {
-            this.lift = Math.max(0, this.lift - dt / ASCENT_SECONDS)
+            this.lift = Math.max(0, this.lift - dt / duration)
             if(this.lift === 0) { this.finishLanding(); return }
         }
         if(this.mode === 'ascent')
         {
-            this.lift = Math.min(1, this.lift + dt / ASCENT_SECONDS)
+            this.lift = Math.min(1, this.lift + dt / duration)
             if(this.lift === 1) { this.renderCorridor(); this.enterOrbit() }
         }
         if(this.mode === 'disabled')
@@ -280,7 +341,13 @@ export class SpaceTravel
     {
         const input = this.controls()
         this.prepareDestination()
-        const hit = this.flight.tick(input, dt)
+        const express = this.solarTrip?.express
+        const hit = express ? null : this.flight.tick(input, dt)
+        if(express) {
+            const state = this.flight.state
+            state.speed = TRANSFER_LENGTH / 3.7
+            state.distance = Math.min(TRANSFER_LENGTH, state.distance + dt * state.speed)
+        }
         if(hit) {
             this.impactSound.play()
             this.message((hit.meteor ? 'Meteor strike' : 'Asteroid impact') + ' · Shields ' + this.flight.state.shields + '/3', 'Abort · E')
@@ -293,13 +360,16 @@ export class SpaceTravel
         }
         this.flight.render(this.game.rendering.renderer, this.game.viewport.ratio, input, dt)
         const { distance, speed } = this.flight.state
-        this.speedometer.textContent = String(Math.round(speed * 3.6))
+        this.speedometer.textContent = express ? '—' : String(Math.round(speed * 3.6))
         this.drawTransferMap(distance / TRANSFER_LENGTH)
         if(distance >= TRANSFER_LENGTH) this.arrive()
     }
 
     drawTransferMap(progress)
     {
+        if(this.previousTime - this.lastMapDraw < 50 && this.lastMapMode === this.mode) return
+        this.lastMapDraw = this.previousTime
+        this.lastMapMode = this.mode
         const ctx = this.map, size = ctx.canvas.width
         ctx.fillStyle = '#17172d'
         ctx.fillRect(0, 0, size, size)
@@ -368,7 +438,7 @@ export class SpaceTravel
 
     arrive()
     {
-        if(this.to === 'home') this.beginDescent()
+        if(this.to === 'home') this.beginDescent(true)
         else this.landOnSurface(this.to, true)
     }
 
@@ -502,11 +572,13 @@ export class SpaceTravel
         this.flight ??= new OrbitalFlight()
         this.flight.route = this.route
         this.flight.homeward = this.homeward
-        this.flight.from = this.from === 'home' ? 'home' : planetNode(this.from).type
-        this.flight.to = this.to === 'home' ? 'home' : planetNode(this.to).type
+        const home = this.island?.id ?? 'home'
+        this.flight.from = this.from === 'home' ? home : planetNode(this.from).type
+        this.flight.to = this.solarTrip?.target ?? (this.to === 'home' ? home : planetNode(this.to).type)
+        if(this.solarTrip?.express) this.flight.route = { ...this.route, lanes: [] }
         this.flight.start()
         this.departureSound.play()
-        this.message(this.worldName(this.to) + ' · Steer clear of debris', 'Abort · E')
+        this.message(this.worldName(this.to) + (this.solarTrip?.express ? ' · Autopilot' : ' · Steer clear of debris'), 'Abort · E')
     }
 
     renderCorridor()

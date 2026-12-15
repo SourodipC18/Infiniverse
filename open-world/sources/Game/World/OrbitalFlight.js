@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu'
 import { OrbitalHazards, crossedHazard } from './OrbitalHazards.js'
+import { SOLAR } from './SolarSystem.js'
 import { ARCHETYPES } from './PlanetNetwork.js'
 import { createHovercraft } from './Hovercraft.js'
 
@@ -17,7 +18,7 @@ export function advanceFlight(flight, input, dt)
     flight.distance = Math.min(TRANSFER_LENGTH, flight.distance + flight.speed * dt)
 }
 
-function planetMesh(shade, light, detail)
+function planetMesh(shade, light, detail, type)
 {
     const geo = new THREE.IcosahedronGeometry(1, detail)
     const points = geo.getAttribute('position')
@@ -27,19 +28,31 @@ function planetMesh(shade, light, detail)
     for(let i = 0; i < points.count; i++)
     {
         const y = points.getY(i), x = points.getX(i)
-        const stripe = Math.sin(22 * y + 3 * Math.sin(x * 3 + y * 8))
+        const z = points.getZ(i)
+        const cloud = Math.sin(x * 7 + z * 4) + Math.cos(y * 11 - x * 4) + .4 * Math.sin(z * 22 + x * 14)
+        let stripe = Math.sin(22 * y + 3 * Math.sin(x * 3 + y * 8))
+        if(type === 'earth') stripe = 2.8 * (cloud - .25)
+        if(type === 'mercury' || type === 'mars') stripe = .52 * cloud + .2 * Math.cos(37 * (x - y))
+        if(type === 'jupiter' || type === 'saturn') stripe = Math.sin(32 * y + cloud * .5) * .68 + .26 * Math.cos(63 * y)
+        if(type === 'sun') stripe = cloud * .53 + .46 * Math.sin(78 * (x + y * z))
+        if(type === 'uranus' || type === 'neptune') stripe = .48 + y * .44 + stripe * .16
         tint.copy(dark).lerp(bright, 0.12 + 0.85 * THREE.MathUtils.smoothstep(stripe, -1, 1))
+        if(type === 'jupiter' && z > 0) {
+            const spot = ((x - .3) / .24) ** 2 + ((y + .24) / .115) ** 2
+            if(spot < 1) tint.set(spot < .66 ? '#ba4f35' : '#f5bc80')
+        }
+        if(type === 'earth' && Math.abs(y) > .86) tint.set('#d6eff5')
         tint.toArray(colors, i * 3)
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }))
 }
 
-function planet(shade, light)
+function planet(shade, light, type)
 {
     const globe = new THREE.LOD()
-    globe.addLevel(planetMesh(shade, light, 5), 0)
-    globe.addLevel(planetMesh(shade, light, 2), 1)
+    globe.addLevel(planetMesh(shade, light, type ? 22 : 5, type), 0)
+    globe.addLevel(planetMesh(shade, light, type ? 5 : 2, type), 1)
     // Orbital globes change apparent size by scaling in place.
     globe.autoUpdate = false
     return globe
@@ -103,8 +116,25 @@ export class OrbitalFlight
         this.hazards.reset(this.route, this.homeward, distance)
         for(const type of [this.from, this.to]) {
             if(!type || this.planets[type]) continue
-            const { ground, ridges } = ARCHETYPES[type]
-            const globe = planet(ground, ridges)
+            const { ground, ridges } = SOLAR[type] ?? ARCHETYPES[type]
+            const globe = planet(ground, ridges, SOLAR[type] ? type : null)
+            if(type === 'saturn' || type === 'uranus') {
+                for(const [inner, outer, opacity] of [[1.21, 1.53, .74], [1.58, 1.78, .46], [1.8, 1.86, .32]]) {
+                    const ring = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 80),
+                        new THREE.MeshBasicMaterial({ color: ridges, transparent: true, opacity, side: THREE.DoubleSide }))
+                    ring.rotation.set(1.16, 0, 0, 'XYZ')
+                    ring.rotateOnWorldAxis(new THREE.Vector3(0, 0, 1), type === 'saturn' ? .35 : 1.38)
+                    globe.add(ring)
+                }
+            }
+            if(type === 'sun') {
+                for(const level of globe.levels)
+                    level.object.material.emissive.set('#ff9c31')
+                for(let i = 1; i <= 3; i++)
+                    globe.add(new THREE.Mesh(new THREE.SphereGeometry(1 + i * .06, 32, 16),
+                        new THREE.MeshBasicMaterial({ color: '#ffac28', side: THREE.BackSide, transparent: true,
+                            opacity: .31 / i, blending: THREE.AdditiveBlending, depthWrite: false })))
+            }
             this.planets[type] = globe
             this.scene.add(globe)
         }

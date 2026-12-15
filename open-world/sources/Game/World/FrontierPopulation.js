@@ -6,12 +6,14 @@ import { WILDLIFE_HABITATS } from './FrontierWildlife.js'
 import { updateReaction, vehicleApproach } from './FrontierAvoidance.js'
 
 import { SPECIES, WILDLIFE_TYPES, WildlifeModels } from './WildlifeModels.js'
+import { alienGeometry } from './PlanetLife.js'
 import { ActorImpacts } from './ActorImpacts.js'
 import { nearestRoad, destinationAt, gatewaySurfaceDistance, stuntPathDistance } from './FrontierLayout.js'
 
 const DESKTOP = { spawn: 52, retire: 66, budget: 24, offscreenInterval: 0.125 }
 const TOUCH = { spawn: 44, retire: 60, budget: 20, offscreenInterval: 0.18 }
 
+const VISITOR = { scale: .58, lift: .06, pace: 1.15, hop: .13 }
 const WILDLIFE = {
     ...SPECIES,
     cat: { scale: 0.65, lift: 0, pace: 0.72, hop: 0.035 },
@@ -30,6 +32,9 @@ export class FrontierPopulation
         this.impacts = []
         this.encounters = new Map()
         this.contacts = new ActorImpacts(game.scene)
+        this.planet = 'earth'
+        this.gravity = 9.81
+        this.residentMaterial = residentMaterial
         this.onHit = (strength, mass = 75) => {
             const vehicle = game.physicalVehicle
             vehicle.registerImpact(0)
@@ -128,19 +133,43 @@ export class FrontierPopulation
         this.districts.delete(id)
     }
 
+    setPlanet(id, gravity)
+    {
+        if(id === this.planet) return
+        this.planet = id
+        this.gravity = gravity
+        this.releaseReactions()
+        this.contacts.drops.material.color.set(id === 'earth' ? '#821d26' : '#40b799')
+        for(const groups of this.groupSets())
+            for(const group of groups)
+                if(group.members.length) this.despawn(group)
+    }
+
+    visitor(scale)
+    {
+        this.alienShape ??= alienGeometry()
+        const model = new THREE.Group()
+        const figure = new THREE.Mesh(this.alienShape, this.residentMaterial)
+        figure.name = 'body'
+        model.add(figure)
+        model.scale.setScalar(scale)
+        return model
+    }
+
     spawn(group)
     {
         const { site, kind, homes, routines, forage } = group
         group.age = 0
         group.pending = 0
         group.shadows = null
+        const alien = this.planet !== 'earth'
         group.members = routines
-            ? routines.map((routine, index) => createResident(this.residentModels, routine, site.terrain, index))
+            ? routines.map((routine, index) => createResident(this.residentModels, routine, site.terrain, index, alien ? this.visitor(.83) : null))
             : homes.map(([x, z], index) =>
         {
-            const { scale, lift } = WILDLIFE[kind]
-            const species = SPECIES[kind]
-            const model = species ? this.wildlifeModels.create(kind) : cloneSkeleton(this.assets[kind])
+            const { scale, lift } = alien ? VISITOR : WILDLIFE[kind]
+            const species = alien ? null : SPECIES[kind]
+            const model = alien ? this.visitor(scale) : species ? this.wildlifeModels.create(kind) : cloneSkeleton(this.assets[kind])
             model.position.set(x, site.terrain.triangleHeightAt(x, z) + lift, z)
             model.scale.setScalar(scale)
             const phase = index * 2.4 + x * 0.04
@@ -161,7 +190,7 @@ export class FrontierPopulation
         })
         for(const [index, member] of group.members.entries()) {
             const area = site.definition?.id ?? group.i + ',' + group.j
-            this.contacts.track(member, [area, kind ?? 'resident', ...homes[index], index].join(':'))
+            this.contacts.track(member, [this.planet, area, kind ?? 'resident', ...homes[index], index].join(':'))
             site.group.add(member.model)
         }
     }
@@ -250,7 +279,7 @@ export class FrontierPopulation
         const last = this.contacts.previous
         const driving = last && speed > 2.5 && !this.game.player?.respawnPending &&
             Math.hypot(position.x - last.x - velocity.x * delta, position.z - last.z - velocity.z * delta) < 1 + speed * delta * .6
-        this.contacts.begin(position, delta, 9.81, driving)
+        this.contacts.begin(position, delta, this.gravity, driving)
         for(const groups of this.groupSets())
         {
             for(const group of groups)
@@ -320,7 +349,7 @@ export class FrontierPopulation
             group.age += ageStep
             const ground = (x, z) => group.site.terrain.triangleHeightAt(x, z)
             for(const member of group.members)
-                member.struck = this.contacts.update(member, ageStep, ground, this.onHit)
+                member.struck = this.contacts.update(member, ageStep, ground, this.onHit, this.gravity)
             if(group.routines)
             {
                 for(const member of group.members)
@@ -347,7 +376,7 @@ export class FrontierPopulation
     moveWildlife(group, approach, delta)
     {
         const { site, kind, radius, members } = group
-        const { lift, scale, pace: defaultPace, hop } = WILDLIFE[kind]
+        const { lift, scale, pace: defaultPace, hop } = this.planet === 'earth' ? WILDLIFE[kind] : VISITOR
         for(const animal of members)
         {
             if(animal.struck || updateReaction(animal, site, approach, this.impacts, delta))

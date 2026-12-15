@@ -64,7 +64,10 @@ export class Grass
             {
                 const fragmentZ = (iZ / this.subdivisions - 0.5) * this.size + this.fragmentSize * 0.5
 
-                const i = (iX * this.subdivisions + iZ)
+                // Four interleaved layers let us trim the draw without regenerating
+                // geometry or leaving a bare strip along one side of the view.
+                const layer = (iX % 2) * 2 + iZ % 2
+                const i = layer * this.count / 4 + (iX >> 1) * (this.subdivisions / 2) + (iZ >> 1)
                 const i3 = i * 3
                 const i6 = i * 6
 
@@ -215,6 +218,13 @@ export class Grass
 
     update()
     {
+        const scale = this.game.rendering.renderScale
+        const layers = scale <= .7 ? 2 : scale <= .85 ? 3 : 4
+        if(this.layers !== layers || this.geometry.drawRange.count === Infinity) {
+            this.layers = layers
+            this.geometry.setDrawRange(0, this.count * 3 * layers / 4)
+            this.bladeWidth.value = .1 * (1 + this.surfaceOverflow * .4) * Math.sqrt(4 / layers)
+        }
         this.center.value.set(this.game.view.optimalArea.position.x, this.game.view.optimalArea.position.z)
     }
 }

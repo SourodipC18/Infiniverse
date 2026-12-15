@@ -63,6 +63,7 @@ export class Terrain
             this.gradientTexture.needsUpdate = true
         }
 
+        this.updateGradient = update
         update()
 
         // // Debug

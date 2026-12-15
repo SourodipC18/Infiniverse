@@ -51,3 +51,164 @@
         top 62px
         width max-content
         max-width 90vw
+
+.solar-trigger, .solar-chart
+    font 800 15px/1.3 Nunito, sans-serif
+    background #1b192cf2
+    border 1px solid #ffffff50
+    color #fff4e3
+    i
+        display block
+        flex none
+        position relative
+        width 38px
+        aspect-ratio 1
+        border-radius 50%
+        background radial-gradient(circle at 30% 23%, #ffffff6b, transparent 44%, #07081c9c 95%), repeating-linear-gradient(165deg, var(--base) 0%, var(--lit) 23%, var(--base) 42%)
+        box-shadow inset -4px -4px 8px #11112a55, 0 2px 6px #0005
+    [data-planet=saturn] i:after, &[data-world=saturn] i:after
+        content ''
+        position absolute
+        inset 34% -28%
+        border 3px solid #efcd97
+        border-top-color transparent
+        border-radius 50%
+        transform rotate(-24deg)
+    [data-planet=sun] i, &[data-world=sun] i
+        background radial-gradient(circle at 40% 40%, #fff8ac, #ffae21 60%, #fd5c23)
+        box-shadow 0 0 15px #ff8c43aa
+    [data-planet=earth] i, &[data-world=earth] i
+        background radial-gradient(ellipse at 34% 25%, #c1e993, #6bb66e 25%, transparent 28%), radial-gradient(ellipse at 80% 75%, #79cc99 20%, transparent 23%), radial-gradient(circle at 32% 37%, #6ddfff, #2458af 67%, #23285a)
+    &:focus-visible, button:focus-visible
+        outline 2px solid white
+        outline-offset 2px
+
+.solar-trigger
+    display none
+    position absolute
+    z-index 8
+    top calc(env(safe-area-inset-top, 0px) + 64px)
+    left calc(env(safe-area-inset-left, 0px) + 14px)
+    min-width 106px
+    border-radius 9px
+    padding 6px 9px
+    align-items center
+    grid-template-columns auto 1fr auto
+    gap 2px 5px
+    html.input-filter-wandering &:not([hidden])
+        display grid
+    i
+        width 18px
+    kbd
+        font-size 10px
+        border 1px solid #ffffff55
+        border-radius 4px
+        padding 1px 3px
+    small
+        grid-column 1 / -1
+        color #ffda97
+        font-size 12px
+    &:hover
+        background #34314b
+    @media (pointer: coarse)
+        kbd
+            display none
+
+.solar-chart
+    margin auto
+    width 94vw
+    max-width 680px
+    max-height 94dvh
+    overflow auto
+    border-radius 22px
+    padding clamp(12px, 3vw, 25px)
+    background radial-gradient(ellipse at 20% 5%, #383254, #191927 78%)
+    box-shadow 0 16px 75px #08051c99
+    &::backdrop
+        background #0c081e99
+    .solar-head, .solar-actions
+        display flex
+        align-items center
+        gap 12px
+    h2
+        font-size clamp(20px, 4vw, 28px)
+        margin-right auto
+    .solar-progress
+        color #ffd997
+        font-size 13px
+    .solar-close
+        font-size 24px
+        width 34px
+        background #ffffff15
+        border-radius 50%
+    .solar-grid
+        display grid
+        gap 9px
+        grid-template-columns repeat(3, 1fr)
+        margin 18px 0
+    .solar-grid button
+        position relative
+        display flex
+        align-items center
+        gap 14px
+        padding 18px 14px
+        text-align left
+        border 1px solid #ffffff24
+        border-radius 12px
+        background #ffffff08
+        &:hover:not(:disabled)
+            background #ffffff17
+        &[aria-pressed=true]
+            border-color #ffd691
+            background #ffc1631c
+        &:disabled
+            cursor default
+            color #93e8c1
+        &.visited:after
+            content '✓'
+            position absolute
+            top 4px
+            right 7px
+            color #93e8c1
+    small
+        display block
+        font-size 12px
+        font-weight 600
+        opacity .8
+    .solar-target
+        text-align center
+        margin-bottom 12px
+    .solar-actions button
+        flex 1
+        background #37354b
+        padding 10px 4px
+        border-radius 10px
+        &:first-child
+            background #ffda97
+            color #271f32
+        &:hover
+            filter brightness(1.13)
+    @media(max-width: 610px)
+        .solar-grid
+            gap 6px
+        .solar-grid button
+            flex-direction column
+            padding 10px 2px
+            text-align center
+            gap 5px
+            font-size 14px
+        small
+            font-size 10px
+        i
+            width 29px
+    @media(max-height: 500px)
+        .solar-grid
+            margin 6px 0
+        .solar-grid button
+            padding 4px
+            flex-direction row
+            justify-content center
+        .solar-grid small
+            display none
+        i
+            width 22px

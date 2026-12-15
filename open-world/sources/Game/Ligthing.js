@@ -164,12 +164,14 @@ export class Lighting
 
         this.light.shadow.camera.updateProjectionMatrix()
         this.light.shadow.mapSize.set(this.mapSize, this.mapSize)
+    }
 
-        this.game.quality.events.on('change', () =>
-        {
-            this.mapSize = this.game.quality.level === 0 ? 2048 : 512
-            this.light.shadow.mapSize.set(this.mapSize, this.mapSize)
-        })
+    setResolution(scale)
+    {
+        const size = this.game.quality.level === 1 ? 512 : scale <= .8 ? 1024 : 2048
+        if(this.mapSize === size) return
+        this.mapSize = size
+        this.light.shadow.mapSize.set(size, size)
     }
 
     updateCoordinates()

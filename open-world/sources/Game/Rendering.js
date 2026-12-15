@@ -69,6 +69,10 @@ export class Rendering
 
         // Make the renderer control the ticker
         this.renderer.setAnimationLoop(elapsedTime => {
+            if(this.game.spaceTravel?.chart.dialog.open || document.hidden) {
+                this.frameStart = 0
+                return
+            }
             this.adjustResolution(elapsedTime)
             if(this.game.spaceTravel?.active)
                 this.game.spaceTravel.frame(elapsedTime)
@@ -95,6 +99,9 @@ export class Rendering
 
         this.cheapDOFPass = cheapDOF(renderOutput(scenePass))
 
+        this.cheapDOFPass.repeats.value = 5
+        this.cheapDOFPass.amount.value = .0024
+
         // Quality
         const qualityChange = (level) =>
         {
@@ -106,7 +113,7 @@ export class Rendering
             }
             else if(level === 1)
             {
-                this.postProcessing.outputNode = scenePassColor.add(this.bloomPass)
+                this.postProcessing.outputNode = scenePassColor
             }
 
             this.postProcessing.needsUpdate = true
@@ -187,6 +194,10 @@ export class Rendering
         const frameTime = elapsed / this.frameCount
         this.frameCount = 0
         this.frameStart = time
+        if(this.game.spaceTravel?.active) {
+            this.fastWindows = 0
+            return
+        }
         this.fastWindows = frameTime < 17.8 ? this.fastWindows + 1 : 0
         let scale = this.renderScale
         if(frameTime > 23) scale = Math.max(.7, scale - .1)
@@ -207,6 +218,7 @@ export class Rendering
         const low = this.game.quality.level === 1
         const limit = Math.sqrt((low ? 1100000 : 2100000) / Math.max(1, width * height))
         const ratio = Math.min(pixelRatio, low ? 1 : 1.5, limit) * this.renderScale
+        this.game.lighting?.setResolution(this.renderScale)
         this.renderer.setDrawingBufferSize(width, height, ratio)
         this.renderer.domElement.style.width = width + 'px'
         this.renderer.domElement.style.height = height + 'px'
@@ -214,8 +226,12 @@ export class Rendering
 
     async render()
     {
-        // this.renderer.render(this.game.scene, this.game.view.camera)
-        this.postProcessing.render()
+        // Avoid the full-screen render targets and bloom pyramid on constrained
+        // devices. The direct scene path is also used during ascent and descent.
+        if(this.game.quality.level === 1 || this.renderScale <= .8)
+            this.renderer.render(this.game.scene, this.game.view.camera)
+        else
+            this.postProcessing.render()
 
         if(this.stats)
             this.stats.update()

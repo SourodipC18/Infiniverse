@@ -16,6 +16,18 @@ export class DayCycles extends Cycles
         super('🕜 Day Cycles', 4 * 60, forcedProgress, false)
     }
 
+    update(firstFrame = false)
+    {
+        super.update(firstFrame)
+        if(!this.solarLight) return
+        const p = this.properties
+        for(const key in this.solarLight)
+            p[key].value.lerp(this.solarLight[key], .86)
+        p.lightIntensity.value = 1.15 + .13 * (p.lightIntensity.value - 1)
+        p.fogNearRatio.value = .16
+        p.fogFarRatio.value = 1.1
+    }
+
     get presets()
     {
         return presets

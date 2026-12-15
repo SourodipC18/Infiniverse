@@ -319,20 +319,16 @@ export class Objects
         }
         this.list.forEach((_object) =>
         {
-            const position = _object.physical ? _object.physical.body.translation(this.tempPosition) : null
+            const body = _object.physical?.body
+            if(!body) return
+            // A sleeping prop cannot move between frames. Skip the physics
+            // bridge for fixed scenery as well, except on explicit resets.
+            const awake = _object.physical.type !== 'fixed' && !body.isSleeping() && body.isEnabled()
+            if(!awake && !_object.needsUpdate) return
+            const position = body.translation(this.tempPosition)
 
             // Apply physical to visual
-            if(
-                _object.visual &&
-                _object.physical &&
-                (
-                    _object.needsUpdate ||
-                    (
-                        !_object.physical.body.isSleeping() &&
-                        _object.physical.body.isEnabled()
-                    )
-                )
-            )
+            if(_object.visual)
             {
                 _object.needsUpdate = false
                 _object.visual.object3D.position.copy(position)
@@ -340,7 +336,7 @@ export class Objects
             }
 
 
-            if(_object.physical)
+            if(awake)
             {
                 // Felt in the floor => reset
                 if(position.y < this.game.water.depthElevation)
@@ -353,7 +349,7 @@ export class Objects
                 {
                     const distanceToView = Math.hypot(this.roundedViewPosition.x - position.x, this.roundedViewPosition.z - position.z)
                 
-                    if(_object.physical.body.isEnabled() && !_object.physical.body.isSleeping() && distanceToView > this.game.view.optimalArea.radius)
+                    if(distanceToView > this.game.view.optimalArea.radius)
                     {
                         _object.physical.body.sleep()
                     }

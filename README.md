@@ -2,11 +2,31 @@
 
 **Every World Contains Another.**
 
-A browser exploration game, beginning with a 1 × 1 km alien island, a hovercraft, and a seamlessly repeating ocean.
+Explore the solar system by hovercraft, starting on Earth’s island and travelling to eight more worlds.
 
 ## Current status
 
-**[Play INFINIVERSE on Vercel](https://infiniverse-iota.vercel.app/).** Explore the starting planet, launch from any highway gateway, then fly through Cinder Basin into a branching network of procedural planets. Anyone can play without a Vercel account.
+**[Play INFINIVERSE on Vercel](https://infiniverse-iota.vercel.app/).** Anyone can play without a Vercel account.
+
+### Solar system
+
+Press **P** or tap **Solar system** below the speedometer during free driving. Choose a destination, then **Express** for a short autopilot crossing or **Pilot flight** to steer and boost through debris. Press **E** or tap **Abort** during flight to turn back. Finish the current activity before starting a trip.
+
+| Destination | Island | Driving gravity |
+| --- | --- | --- |
+| Sun | Corona Isles | 1.18× |
+| Mercury | Silver Caldera | 0.74× |
+| Venus | Amber Canopy | 0.94× |
+| Earth | Home Island | 1.00× |
+| Mars | Rust Valley | 0.78× |
+| Jupiter | Storm Belt | 1.23× |
+| Saturn | Ringlight Bay | 1.06× |
+| Uranus | Glacier Gardens | 0.90× |
+| Neptune | Midnight Shoals | 1.12× |
+
+Each arrival brings you to the main plaza. Press **M** to visit the harbor, village, gardens, stunt park, or outlying districts. The nine worlds share the same island layout, roads, activities and racing records. Their ground, water, foliage, lighting and gravity change. People and wildlife roam Earth, while aliens use their routes elsewhere. The solid islands on the Sun and gas giants are fictional, and gravity is tuned for driving. The chart tracks visited worlds for the current session.
+
+The game keeps one streamed island in memory and reuses orbital models. Under sustained load it reduces render resolution, grass density, shadow detail and postprocessing. Low quality skips the bloom and depth-of-field passes. To run the solar regression checks, run `node scripts/check-solar-system.mjs` from `open-world`.
 
 Read the [Phase 1 game design](docs/PHASE_1_GAME_DESIGN.md) for the map layout, controls, ocean wrapping, hazards, respawn rules, architecture, and acceptance checks.
 
@@ -53,7 +73,7 @@ orbital travel. Play the open-world release on Vercel or follow the
 
 ### Phase 3 orbital travel
 
-Drive to the launch apron at the end of any 2 km highway, or press **M** and select its gateway. Drive out through the arch to lift off, or press **E** or tap **Launch** on the apron. Each gateway follows a different debris field to Cinder Basin. The minimap follows the transfer and switches to a surface map on landing.
+Drive to the launch apron at the end of any 2 km highway, or press **M** and select its gateway. Drive through the arch to pilot a flight to the next solar destination, starting with Mars from Earth. For the separate deep-space routes, press **E** or tap **Cinder Basin** on the apron. Each gateway follows a different debris field to Cinder Basin. The minimap follows the transfer and switches to a surface map on landing.
 
 | Subphase | Playable feature |
 | --- | --- |
@@ -88,7 +108,7 @@ To exercise the cache, launch from South Gateway, land at Cinder Basin, fly to F
 
 Roaming pairs of walkers, hikers, cats and owls appear along roads and out in the countryside. They share the district population budget and move away from approaching vehicles. Contact direction and speed determine knockback, sliding and the severity of a hit. Glancing hits can cause a stumble. Fatal impacts leave the character down for the browser session, including after travel or respawn. Blood droplets from harder hits settle on the terrain and fade. A breaking trunk carries the craft through at 96% of its incoming horizontal speed. Fallen trunks settle against the ground without continuing to push the vehicle.
 
-Launch from any gateway to visit the new settlements. Cinder Basin and the six planet types use the island's pitched-roof houses, storefronts and striped awnings. Follow the crossroads or either ring road to find outposts, lamp posts, groves and roaming aliens. Alien impacts produce green droplets. The return pad and survey beacons use the same controls described above.
+Choose **Cinder Basin** at any gateway to visit the deep-space settlements. Cinder Basin and the six planet types use the island's pitched-roof houses, storefronts and striped awnings. Follow the crossroads or either ring road to find outposts, lamp posts, groves and roaming aliens. Alien impacts produce green droplets. The return pad and survey beacons use the same controls described above.
 
 The flight camera blends into an elevated driving view on descent. A moving sun, illuminated thrusters, pulsing lanterns, orbital streaks and exhaust particles respond to the scene and speed. The game's sound setting controls the new launch, landing, survey and impact cues.
 

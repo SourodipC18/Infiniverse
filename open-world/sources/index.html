@@ -53,6 +53,24 @@
             <button type="button" hidden>Retry</button>
         </div>
 
+        <button type="button" class="solar-trigger" aria-haspopup="dialog">
+            <i aria-hidden="true"></i><span>Earth</span><kbd>P</kbd>
+            <small>Solar system</small>
+        </button>
+        <dialog class="solar-chart" aria-labelledby="solar-title">
+            <div class="solar-head">
+                <h2 id="solar-title">Solar system</h2>
+                <span class="solar-progress"></span>
+                <button class="solar-close" type="button" aria-label="Close solar system">×</button>
+            </div>
+            <div class="solar-grid"></div>
+            <p class="solar-target" aria-live="polite"></p>
+            <div class="solar-actions">
+                <button type="button" data-flight="express">Express <small>Autopilot · 7s</small></button>
+                <button type="button" data-flight="pilot">Pilot flight <small>Steer through debris</small></button>
+            </div>
+        </dialog>
+
         <div class="orbital-panel" hidden>
             <span class="orbital-status" role="status"></span>
             <button type="button"></button>
