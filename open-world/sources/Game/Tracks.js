@@ -78,10 +78,10 @@ export class Tracks
         this.camera.position.x = this.focusPoint.x
         this.camera.position.z = this.focusPoint.y
 
-        // Render
+        // Render targets already use their own pixel dimensions. Changing the
+        // canvas pixel ratio here would reallocate the screen twice per frame.
         const rendererState = THREE.RendererUtils.resetRendererState(this.game.rendering.renderer)
 
-        this.game.rendering.renderer.setPixelRatio(1)
         this.game.rendering.renderer.setRenderTarget(this.renderTarget)
         this.game.rendering.renderer.render(this.scene, this.camera)
         this.game.rendering.renderer.setRenderTarget(null)

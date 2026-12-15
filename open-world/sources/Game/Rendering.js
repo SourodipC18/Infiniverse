@@ -1,8 +1,7 @@
 import * as THREE from 'three/webgpu'
-import { pass, mrt, output, emissive, renderOutput, vec4 } from 'three/tsl'
+import { pass } from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { Game } from './Game.js'
-import { cheapDOF } from './Passes/cheapDOF.js'
 import { Inspector } from 'three/addons/inspector/Inspector.js'
 
 export class Rendering
@@ -11,6 +10,7 @@ export class Rendering
     {
         this.game = Game.getInstance()
         this.renderScale = 1
+        this.reducedEffects = false
         this.frameStart = 0
         this.frameCount = 0
         this.fastWindows = 0
@@ -45,7 +45,9 @@ export class Rendering
             canvas: this.game.canvasElement,
             powerPreference: 'high-performance',
             forceWebGL: new URLSearchParams(location.search).has("webgl"),
-            antialias: this.game.viewport.pixelRatio < 2
+            // Keep the direct path single-sampled. High quality resolves its
+            // antialiasing in the scene pass, before bloom is composited.
+            antialias: false
         })
         this.resize()
         this.renderer.sortObjects = false
@@ -88,38 +90,26 @@ export class Rendering
     {
         this.postProcessing = new THREE.RenderPipeline(this.renderer)
 
-        const scenePass = pass(this.game.scene, this.game.view.camera)
+        const scenePass = pass(this.game.scene, this.game.view.camera, {
+            samples: this.game.viewport.pixelRatio < 2 ? 4 : 0
+        })
         const scenePassColor = scenePass.getTextureNode('output')
 
         this.bloomPass = bloom(scenePassColor)
         this.bloomPass._nMips = this.game.quality.level === 0 ? 3 : 2
         this.bloomPass.threshold.value = 1
-        this.bloomPass.strength.value = 0.25
+        this.bloomPass.strength.value = 0.17
         this.bloomPass.smoothWidth.value = 1
 
-        this.cheapDOFPass = cheapDOF(renderOutput(scenePass))
-
-        this.cheapDOFPass.repeats.value = 5
-        this.cheapDOFPass.amount.value = .0024
-
-        // Quality
-        const qualityChange = (level) =>
-        {
+        // Preserve the original pixels across the entire view, including the
+        // road ahead. Only bright highlights contribute a glow.
+        this.postProcessing.outputNode = scenePassColor.add(this.bloomPass)
+        this.game.quality.events.on('change', () => {
             this.renderScale = 1
+            this.reducedEffects = false
+            this.frameStart = this.fastWindows = 0
             this.resize()
-            if(level === 0)
-            {
-                this.postProcessing.outputNode = this.cheapDOFPass.add(this.bloomPass)
-            }
-            else if(level === 1)
-            {
-                this.postProcessing.outputNode = scenePassColor
-            }
-
-            this.postProcessing.needsUpdate = true
-        }
-        qualityChange(this.game.quality.level)
-        this.game.quality.events.on('change', qualityChange)
+        })
 
         // Debug
         if(this.game.debug.active)
@@ -133,18 +123,6 @@ export class Rendering
             bloomPanel.addBinding(this.bloomPass.strength, 'value', { label: 'strength', min: 0, max: 3, step: 0.01 })
             bloomPanel.addBinding(this.bloomPass.radius, 'value', { label: 'radius', min: 0, max: 1, step: 0.01 })
             bloomPanel.addBinding(this.bloomPass.smoothWidth, 'value', { label: 'smoothWidth', min: 0, max: 1, step: 0.01 })
-
-            const blurPanel = this.debugPanel.addFolder({
-                title: 'blur',
-                expanded: true,
-            })
-
-            blurPanel.addBinding(this.cheapDOFPass.start, 'value', { label: 'start', min: 0, max: 0.5, step: 0.001 })
-            blurPanel.addBinding(this.cheapDOFPass.end, 'value', { label: 'end', min: 0, max: 0.5, step: 0.001 })
-            // blurPanel.addBinding(this.cheapDOFPass.size, 'value', { label: 'size', min: 1, max: 5, step: 1 })
-            // blurPanel.addBinding(this.cheapDOFPass.separation, 'value', { label: 'separation', min: 0, max: 5, step: 0.001 })
-            blurPanel.addBinding(this.cheapDOFPass.repeats, 'value', { label: 'repeats', min: 1, max: 100, step: 1 })
-            blurPanel.addBinding(this.cheapDOFPass.amount, 'value', { label: 'amount', min: 0, max: 0.02, step: 0.0001 })
         }
     }
 
@@ -182,10 +160,12 @@ export class Rendering
 
     adjustResolution(time)
     {
-        // Use wall time here. The physics clock caps long frames.
-        if(!this.frameStart || document.hidden || time - this.frameStart > 4000) {
+        // Loading, fast travel and orbital scenes are not representative of
+        // the driving workload. Start a fresh sample when driving resumes.
+        if(!this.game.spaceTravel || this.game.spaceTravel.active || this.game.player.respawnPending ||
+            !this.frameStart || time - this.frameStart > 4000) {
             this.frameStart = time
-            this.frameCount = 0
+            this.frameCount = this.fastWindows = 0
             return
         }
         this.frameCount++
@@ -194,20 +174,25 @@ export class Rendering
         const frameTime = elapsed / this.frameCount
         this.frameCount = 0
         this.frameStart = time
-        if(this.game.spaceTravel?.active) {
-            this.fastWindows = 0
-            return
-        }
         this.fastWindows = frameTime < 17.8 ? this.fastWindows + 1 : 0
+
+        // Spend the first step on cheaper effects instead of stretching a
+        // smaller image. Keep the existing safety floor for slow devices.
+        const low = this.game.quality.level === 1
         let scale = this.renderScale
-        if(frameTime > 23) scale = Math.max(.7, scale - .1)
-        else if(this.fastWindows >= 3) {
-            scale = Math.min(1, scale + .05)
+        let reduced = this.reducedEffects
+        if(frameTime > 23) {
+            if(low || reduced || frameTime > 33) scale = Math.max(.7, scale - .1)
+            reduced = true
+        } else if(this.fastWindows >= 3) {
+            if(scale < 1) scale = Math.min(1, scale + .05)
+            else reduced = false
             this.fastWindows = 0
         }
         scale = Math.round(scale * 100) / 100
-        if(this.renderScale !== scale) {
+        if(this.renderScale !== scale || this.reducedEffects !== reduced) {
             this.renderScale = scale
+            this.reducedEffects = reduced
             this.resize()
         }
     }
@@ -218,7 +203,7 @@ export class Rendering
         const low = this.game.quality.level === 1
         const limit = Math.sqrt((low ? 1100000 : 2100000) / Math.max(1, width * height))
         const ratio = Math.min(pixelRatio, low ? 1 : 1.5, limit) * this.renderScale
-        this.game.lighting?.setResolution(this.renderScale)
+        this.game.lighting?.setResolution(this.reducedEffects)
         this.renderer.setDrawingBufferSize(width, height, ratio)
         this.renderer.domElement.style.width = width + 'px'
         this.renderer.domElement.style.height = height + 'px'
@@ -228,7 +213,7 @@ export class Rendering
     {
         // Avoid the full-screen render targets and bloom pyramid on constrained
         // devices. The direct scene path is also used during ascent and descent.
-        if(this.game.quality.level === 1 || this.renderScale <= .8)
+        if(this.game.quality.level === 1 || this.reducedEffects)
             this.renderer.render(this.game.scene, this.game.view.camera)
         else
             this.postProcessing.render()

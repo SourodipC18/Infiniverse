@@ -201,7 +201,6 @@ export class Noises
 		
 		const rendererState = THREE.RendererUtils.resetRendererState(this.game.rendering.renderer)
 
-        this.game.rendering.renderer.setPixelRatio(1)
 		this.game.rendering.renderer.setRenderTarget(renderTarget)
 		this.quadMesh.render(this.game.rendering.renderer)
         this.game.rendering.renderer.setRenderTarget(null)
@@ -241,7 +240,6 @@ export class Noises
 		
 		const rendererState = THREE.RendererUtils.resetRendererState(this.game.rendering.renderer)
 
-        this.game.rendering.renderer.setPixelRatio(1)
 		this.game.rendering.renderer.setRenderTarget(renderTarget)
 		this.quadMesh.render(this.game.rendering.renderer)
         this.game.rendering.renderer.setRenderTarget(null)
@@ -283,7 +281,6 @@ export class Noises
 		
 		const rendererState = THREE.RendererUtils.resetRendererState(this.game.rendering.renderer)
 
-        this.game.rendering.renderer.setPixelRatio(1)
 		this.game.rendering.renderer.setRenderTarget(renderTarget)
 		this.quadMesh.render(this.game.rendering.renderer)
         this.game.rendering.renderer.setRenderTarget(null)

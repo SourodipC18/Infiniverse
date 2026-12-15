@@ -166,9 +166,9 @@ export class Lighting
         this.light.shadow.mapSize.set(this.mapSize, this.mapSize)
     }
 
-    setResolution(scale)
+    setResolution(reducedEffects)
     {
-        const size = this.game.quality.level === 1 ? 512 : scale <= .8 ? 1024 : 2048
+        const size = this.game.quality.level === 1 ? 512 : reducedEffects ? 1024 : 2048
         if(this.mapSize === size) return
         this.mapSize = size
         this.light.shadow.mapSize.set(size, size)

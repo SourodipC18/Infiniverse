@@ -218,8 +218,8 @@ export class Grass
 
     update()
     {
-        const scale = this.game.rendering.renderScale
-        const layers = scale <= .7 ? 2 : scale <= .85 ? 3 : 4
+        const { renderScale, reducedEffects } = this.game.rendering
+        const layers = renderScale <= .8 ? 2 : reducedEffects ? 3 : 4
         if(this.layers !== layers || this.geometry.drawRange.count === Infinity) {
             this.layers = layers
             this.geometry.setDrawRange(0, this.count * 3 * layers / 4)
