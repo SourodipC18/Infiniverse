@@ -32,6 +32,8 @@ game.world = {
     bushes: { foliage: foliage() }, oakTrees: { leaves: foliage() }, birchTrees: { leaves: foliage() }, cherryTrees: { leaves: foliage() }
 }
 const island = new SolarIsland(game)
+assert.equal(island.nextDestination, 'mars')
+assert.equal(island.complete, false)
 let actorGeometry
 const order = [...ids.filter(id => id !== 'earth'), 'earth']
 for(let repeat = 0; repeat < 3; repeat++) {
@@ -44,6 +46,8 @@ for(let repeat = 0; repeat < 3; repeat++) {
         assert.ok(flight.hazards.field.length)
         assert.ok(flight.planets[id].levels.length === 2)
         island.apply(id)
+        assert.notEqual(island.nextDestination, id)
+        if(!island.complete) assert.ok(!island.visited.has(island.nextDestination))
         assert.equal(site.group.children.length, 0)
         assert.equal(game.physics.world.gravity.y, -9.81 * profile.gravity)
         assert.equal(population.gravity, -game.physics.world.gravity.y)
@@ -68,6 +72,31 @@ for(let repeat = 0; repeat < 3; repeat++) {
     assert.equal(game.world.bushes.foliage.colorANode.value.getHexString(), '008000')
     assert.equal(game.scene.children.length, 2)
     assert.equal(island.visited.size, 9)
+    assert.equal(island.complete, true)
+    assert.equal(island.nextDestination, 'mars')
     assert.equal(Object.keys(flight.planets).length, 11)
 }
 console.log('PASS: 27 solar transfers, globe reuse, actor replacement, gravity, atmosphere and Earth restoration')
+
+// A hit must remain local to the same world and actor even if the group
+// streams out mid-fall. A nearby inhabitant must still be able to move.
+const resident = people.members[0]
+const point = resident.model.position.clone()
+population.contacts.reset()
+population.contacts.begin(point.clone().add({ x: -.2, y: .6, z: 0 }), .05)
+population.contacts.begin(point.clone().add({ x: .2, y: .6, z: 0 }), .05)
+population.contacts.update(resident, .05, () => 1, () => {})
+assert.ok(resident.hit)
+const expected = resident.hit.frames.at(-1).clone()
+population.releaseReactions()
+assert.ok(resident.hit)
+island.apply('mars')
+population.spawn(people)
+assert.ok(!people.members[0].dead)
+island.apply('earth')
+population.spawn(people)
+population.spawn(wildlife)
+assert.ok(people.members[0].dead)
+assert.ok(!wildlife.members[0].dead)
+assert.deepEqual(people.members[0].model.position, expected)
+console.log('PASS: confirmed hits survive a mid-fall switch, with independent inhabitants per world')

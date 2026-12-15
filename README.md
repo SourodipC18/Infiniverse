@@ -24,9 +24,9 @@ Press **P** or tap **Solar system** below the speedometer during free driving. C
 | Uranus | Glacier Gardens | 0.90× |
 | Neptune | Midnight Shoals | 1.12× |
 
-Each arrival brings you to the main plaza. Press **M** to visit the harbor, village, gardens, stunt park, or outlying districts. The nine worlds share the same island layout, roads, activities and racing records. Their ground, water, foliage, lighting and gravity change. People and wildlife roam Earth, while aliens use their routes elsewhere. The solid islands on the Sun and gas giants are fictional, and gravity is tuned for driving. The chart tracks visited worlds for the current session.
+Each arrival brings you to the main plaza. Press **M** to visit the harbor, village, gardens, stunt park, or outlying districts. The nine worlds share the same island layout, roads, activities and racing records. Their ground, water, foliage, lighting and gravity change. People and wildlife roam Earth, while aliens use their routes elsewhere. The solid islands on the Sun and gas giants are fictional, and gravity is tuned for driving. Visit all eight planets and the Sun in a single session to complete the solar tour. The chart and highway gates suggest the next unvisited world. After the celebration, you can keep driving or revisit any world.
 
-The game keeps one streamed island in memory and reuses orbital models. Under sustained load it reduces render resolution, grass density, shadow detail and postprocessing. Low quality skips the bloom and depth-of-field passes. To run the solar regression checks, run `node scripts/check-solar-system.mjs` from `open-world`.
+The game keeps one streamed island in memory and reuses orbital models. The camera keeps the road ahead in focus. Under load, the renderer cuts bloom, shadow detail and grass density before scaling down the image. Low quality skips bloom. To run the solar regression checks, run `node scripts/check-solar-system.mjs` from `open-world`.
 
 Read the [Phase 1 game design](docs/PHASE_1_GAME_DESIGN.md) for the map layout, controls, ocean wrapping, hazards, respawn rules, architecture, and acceptance checks.
 
@@ -106,7 +106,7 @@ To exercise the cache, launch from South Gateway, land at Cinder Basin, fly to F
 
 ### Phase 6 — Flight, settlements and encounters
 
-Roaming pairs of walkers, hikers, cats and owls appear along roads and out in the countryside. They share the district population budget and move away from approaching vehicles. Contact direction and speed determine knockback, sliding and the severity of a hit. Glancing hits can cause a stumble. Fatal impacts leave the character down for the browser session, including after travel or respawn. Blood droplets from harder hits settle on the terrain and fade. A breaking trunk carries the craft through at 96% of its incoming horizontal speed. Fallen trunks settle against the ground without continuing to push the vehicle.
+Roaming pairs of walkers, hikers, cats and owls appear along roads and out in the countryside. They share the district population budget and move away from approaching vehicles. Near misses let characters dodge and return to their routes. A confirmed driving hit leaves a person, animal or alien down where they land for the rest of the session, even after respawning or revisiting the world. Direction and speed determine how far they slide. Blood droplets from harder hits settle on the terrain and fade. A breaking trunk carries the craft through at 96% of its incoming horizontal speed. Fallen trunks settle against the ground without continuing to push the vehicle.
 
 Choose **Cinder Basin** at any gateway to visit the deep-space settlements. Cinder Basin and the six planet types use the island's pitched-roof houses, storefronts and striped awnings. Follow the crossroads or either ring road to find outposts, lamp posts, groves and roaming aliens. Alien impacts produce green droplets. The return pad and survey beacons use the same controls described above.
 

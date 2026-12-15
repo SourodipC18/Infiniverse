@@ -60,15 +60,15 @@ export class SolarChart
     {
         if(this.dialog.open || !this.travel.canLaunch()) return
         const { id, visited } = this.travel.island
-        const keys = Object.keys(SOLAR)
-        this.dialog.querySelector('.solar-progress').textContent = visited.size + ' / 9 visited'
+        this.dialog.querySelector('.solar-progress').textContent = this.travel.island.complete
+            ? '✓ Tour complete' : visited.size + ' / ' + Object.keys(SOLAR).length + ' visited'
         for(const tile of this.grid.children) {
             const key = tile.dataset.planet
             tile.disabled = key === id
             tile.querySelector('small').textContent = key === id ? 'You are here' : SOLAR[key].region
             tile.classList.toggle('visited', visited.has(key))
         }
-        this.select(keys[(keys.indexOf(id) + 1) % keys.length])
+        this.select(this.travel.island.nextDestination)
         this.dialog.showModal()
         this.grid.querySelector('[aria-pressed=true]').focus({ preventScroll: true })
     }

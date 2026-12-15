@@ -127,8 +127,7 @@ export class SpaceTravel
         const crossed = this.approachGate === gate && this.previousAlong < 0 && along >= 0
         this.approachGate = gate
         this.previousAlong = along
-        const worlds = Object.keys(SOLAR)
-        const next = worlds[(worlds.indexOf(this.island.id) + 1) % worlds.length]
+        const next = this.island.nextDestination
         if(crossed) this.departSolar(next, false, gate)
         else this.message(gate.name + ' · Drive through to ' + SOLAR[next].name, 'Cinder Basin · E')
     }
@@ -255,7 +254,9 @@ export class SpaceTravel
                 view.focusPoint.smoothedPosition.copy(this.origin)
                 view.optimalArea.position.copy(this.origin)
                 world.floor.streamedTerrain.update()
+                const wasComplete = this.island.complete
                 this.island.apply(this.solarTrip.target)
+                this.solarTrip.completedTour = !wasComplete && this.island.complete
                 this.chart.refresh()
             }
             else this.landingHeading = this.game.physicalVehicle.yRotation
@@ -277,6 +278,13 @@ export class SpaceTravel
         inputs.filters.add('wandering')
         this.mode = 'home'
         if(this.solarTrip) this.arrivalSound.play()
+        if(this.solarTrip?.completedTour) {
+            // Wait for the ground clock to resume before starting the notification.
+            this.game.ticker.wait(1, () => {
+                this.island.frontier.sites.activities.notify('Solar tour complete · All 8 planets and the Sun visited!')
+                this.game.world.confetti.pop()
+            })
+        }
         this.solarTrip = null
         this.panel.hidden = true
         if(this.surface) this.cacheSurface()

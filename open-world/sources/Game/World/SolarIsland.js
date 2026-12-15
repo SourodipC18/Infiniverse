@@ -22,6 +22,22 @@ export class SolarIsland
         game.ticker.events.on('tick', () => this.updateDrift(), 11)
     }
 
+    get complete()
+    {
+        return this.visited.size === Object.keys(SOLAR).length
+    }
+
+    get nextDestination()
+    {
+        const ids = Object.keys(SOLAR)
+        const start = ids.indexOf(this.id)
+        for(let step = 1; step < ids.length; step++) {
+            const id = ids[(start + step) % ids.length]
+            if(!this.visited.has(id)) return id
+        }
+        return ids[(start + 1) % ids.length]
+    }
+
     apply(id)
     {
         const profile = SOLAR[id]
